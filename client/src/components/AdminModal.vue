@@ -23,6 +23,6 @@ function close() { emit('close'); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #eef0f2; }
 .modal-title { font-size: 16px; font-weight: 700; color: #1f2329; }
 .modal-close { font-size: 22px; color: #8a8f99; cursor: pointer; line-height: 1; }
-.modal-body { padding: 20px; overflow-y: auto; }
+.modal-body { padding: 20px; overflow: auto; -webkit-overflow-scrolling: touch; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid #eef0f2; }
 </style>

@@ -1,3 +1,0 @@
-FROM nginx:alpine
-COPY client/dist/build/h5 /usr/share/nginx/html
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

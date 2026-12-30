@@ -111,7 +111,7 @@ async function printOne(o) {
   } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
 }
 async function exportCsv() {
-  try { await downloadCsv('/api/orders/export.csv', '订单记录.csv'); }
+  try { await downloadCsv(`/api/orders/export.csv?status=${encodeURIComponent(status.value)}&keyword=${encodeURIComponent(keyword.value)}`, '订单记录.csv'); }
   catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
 }
 function complete(o) {

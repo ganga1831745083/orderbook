@@ -16,7 +16,7 @@
         <view class="card">
           <view class="card-title">商品明细（{{ cartQty }} 件）</view>
           <view class="line" v-for="l in lines" :key="l.product.id">
-            <image v-if="l.product.image_url" :src="apiOrigin + l.product.image_url" class="l-img" mode="aspectFill" />
+            <image v-if="l.product.image_url" :src="imgSrc(l.product.image_url)" class="l-img" mode="aspectFill" />
             <view v-else class="l-img ph">无图</view>
             <view class="l-info">
               <view class="l-name">{{ l.product.name }}</view>
@@ -81,6 +81,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { onShow } from '@dcloudio/uni-app';
 import { request, downloadCsv } from '../../../utils/request.js';
+import { getApiBase } from '../../../utils/config.js';
 import { loadCart, saveCart, cartLines, cartTotal } from '../../../utils/cart.js';
 import { printOrder } from '../../../utils/print.js';
 import AppTabBar from '../../../components/AppTabBar.vue';
@@ -96,14 +97,11 @@ const submitting = ref(false);
 const showDone = ref(false);
 const doneOrder = ref({});
 const doneItems = ref([]);
-const apiOrigin = computed(() => {
-  // #ifdef H5
-  return window.location.origin;
-  // #endif
-  // #ifndef H5
-  return '';
-  // #endif
-});
+function imgSrc(u) {
+  if (!u) return '';
+  if (/^https?:\/\//i.test(u)) return u;
+  return getApiBase() + (u.startsWith('/') ? u : '/' + u);
+}
 
 const lines = computed(() => cartLines(cart.value, products.value));
 const cartCount = computed(() => lines.value.length);
@@ -156,7 +154,7 @@ async function submit() {
     const res = await request('/api/orders', {
       method: 'POST',
       data: {
-        customer_name: customerName.value, source: 'miniprogram', remark: remark.value,
+        customer_name: customerName.value, source: 'web', remark: remark.value,
         points_to_use: pointsToUse.value, items
       }
     });
@@ -205,7 +203,7 @@ onShow(load);
 .l-sub { font-weight: 700; color: #1677ff; min-width: 68px; text-align: right; }
 .input { height: 38px; border: 1px solid #e8eaed; border-radius: 7px; padding: 0 10px; margin-bottom: 10px; background: #fafbfc; font-size: 13px; }
 .checkout { width: 330px; flex: 0 0 330px; background: #fff; border-radius: 12px; padding: 16px; border: 1px solid #eef0f2; position: sticky; top: 16px; }
-.pts-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #4b5563; }
+.pts-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; color: #4b5563; }
 .pts-input { width: 100px; height: 32px; border: 1px solid #e8eaed; border-radius: 6px; padding: 0 8px; text-align: right; }
 .pts-hint { font-size: 11px; color: #8a8f99; margin: 6px 0 12px; }
 .sum-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
@@ -215,7 +213,7 @@ onShow(load);
 .btn-submit { margin-top: 14px; background: #1677ff; color: #fff; border-radius: 8px; height: 42px; line-height: 42px; font-size: 15px; }
 .go-shop { text-align: center; color: #1677ff; font-size: 12px; margin-top: 12px; }
 .mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 100; }
-.done { width: 420px; max-width: 92vw; background: #fff; border-radius: 12px; padding: 22px; }
+.done { width: 420px; max-width: 92vw; max-height: 86vh; overflow-y: auto; background: #fff; border-radius: 12px; padding: 22px; }
 .done-title { font-size: 18px; font-weight: 700; text-align: center; color: #16a34a; }
 .done-no { font-size: 13px; color: #6b7280; margin: 10px 0; }
 .done-line { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
@@ -223,7 +221,7 @@ onShow(load);
 .done-tip { font-size: 11px; color: #8a8f99; margin: 8px 0 14px; }
 .done-btns { display: flex; gap: 10px; margin-bottom: 10px; }
 .btn-plain { flex: 1; background: #f0f5ff; color: #1677ff; border-radius: 8px; font-size: 13px; height: 38px; line-height: 38px; }
-.pad { height: 140rpx; }
+.pad { height: calc(112rpx + env(safe-area-inset-bottom) + 16px); }
 @media (max-width: 820px) {
   .page { padding: 12px 12px 0; }
   .layout { display: block; }

@@ -103,9 +103,12 @@ function onPick(e) { productIndex.value = Number(e.detail.value); }
 
 async function loadArchive() {
   try {
-    const q = `?supplier=${encodeURIComponent(archiveFilter.supplier)}&purchase_no=${encodeURIComponent(archiveFilter.purchase_no)}`;
-    const res = await request('/api/products/purchase-archive' + q);
-    archive.value = res.items;
+    const res = await request('/api/products/purchase-archive');
+    const sup = archiveFilter.supplier.trim().toLowerCase();
+    const pno = archiveFilter.purchase_no.trim().toLowerCase();
+    archive.value = res.items.filter((a) =>
+      (!sup || String(a.supplier || '').toLowerCase().includes(sup)) &&
+      (!pno || String(a.purchase_no || '').toLowerCase().includes(pno)));
   } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
 }
 async function load() {

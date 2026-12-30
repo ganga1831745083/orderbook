@@ -26,7 +26,7 @@ async function getActiveProducts() {
 // 先进先出扣减采购批次，返回本次出库成本；无批次覆盖的历史库存按当前成本价兜底
 async function consumeFifo(tx, { productId, orderId, orderItemId, qty, fallbackCost = 0 }) {
   const batches = (await new sql.Request(tx).input('product_id', sql.Int, productId)
-    .query(`SELECT id, unit_cost, remaining FROM dbo.purchase_batches WITH (UPDLOCK)
+    .query(`SELECT id, unit_cost, remaining FROM dbo.purchase_batches WITH (UPDLOCK, HOLDLOCK)
       WHERE product_id = @product_id AND remaining > 0 ORDER BY purchased_at ASC, id ASC`)).recordset;
   let left = qty;
   let cost = 0;
@@ -80,11 +80,21 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.get('/export.csv', async (req, res, next) => {
+router.get('/export.csv', adminMiddleware, async (req, res, next) => {
   try {
+    const { status = '', source = '', keyword = '' } = req.query;
+    const conditions = ['1=1'];
+    const params = {};
+    if (status) { conditions.push('o.status = @status'); params.status = status; }
+    if (source) { conditions.push('o.source = @source'); params.source = source; }
+    if (keyword) {
+      conditions.push('(o.order_no LIKE @kw OR o.customer_name LIKE @kw OR o.remark LIKE @kw)');
+      params.kw = `%${keyword}%`;
+    }
     const result = await query(`SELECT o.*, u.display_name AS creator_name
       FROM dbo.orders o LEFT JOIN dbo.users u ON u.id = o.created_by
-      ORDER BY o.created_at DESC`);
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY o.created_at DESC`, params);
     const rows = result.recordset.map((r) => [
       r.order_no, r.customer_name || '', r.source, statusLabel(r.status),
       Number(r.original_amount || 0).toFixed(2),
@@ -154,7 +164,8 @@ router.post('/parse', async (req, res, next) => {
     const products = await getActiveProducts();
     let result;
     if (attachment_id) {
-      const att = await queryOne('SELECT * FROM dbo.attachments WHERE id = @id', { id: Number(attachment_id) });
+      const att = await queryOne('SELECT * FROM dbo.attachments WHERE id = @id AND (created_by = @uid OR @isAdmin = 1)',
+        { id: Number(attachment_id), uid: req.user.id, isAdmin: req.user.role === 'admin' ? 1 : 0 });
       if (!att) return res.status(404).json({ error: '附件不存在' });
       if (att.kind === 'audio') {
         const transcript = await transcribeAudio(att.file_path, att.mime_type || 'audio/webm');
@@ -177,7 +188,10 @@ router.post('/parse', async (req, res, next) => {
   } catch (err) {
     if (attachment_id) {
       try {
-        await query(`UPDATE dbo.attachments SET parse_status = 'failed' WHERE id = @id`, { id: Number(attachment_id) });
+        await query(
+          `UPDATE dbo.attachments SET parse_status = 'failed' WHERE id = @id AND (created_by = @uid OR @isAdmin = 1)`,
+          { id: Number(attachment_id), uid: req.user.id, isAdmin: req.user.role === 'admin' ? 1 : 0 }
+        );
       } catch {}
     }
     next(err);

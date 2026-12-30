@@ -40,13 +40,13 @@ router.get('/report', async (req, res, next) => {
       query(`
         SELECT TOP 10 i.product_name, SUM(i.quantity) AS total_qty, SUM(i.subtotal) AS total_amount
         FROM dbo.order_items i JOIN dbo.orders o ON o.id = i.order_id
-        WHERE o.status = N'confirmed'
+        WHERE o.status IN (N'confirmed', N'completed')
         GROUP BY i.product_name
         ORDER BY total_amount DESC`),
       query(`
         SELECT TOP 10 customer_name, COUNT(*) AS order_count, SUM(total_amount) AS total_amount
         FROM dbo.orders
-        WHERE status = N'confirmed' AND customer_name IS NOT NULL AND customer_name <> ''
+        WHERE status IN (N'confirmed', N'completed') AND customer_name IS NOT NULL AND customer_name <> ''
         GROUP BY customer_name
         ORDER BY total_amount DESC`)
     ]);
@@ -211,11 +211,21 @@ router.get('/profit.csv', async (req, res, next) => {
 
 router.get('/export.csv', async (req, res, next) => {
   try {
+    const { direction = '', category = '', keyword = '' } = req.query;
+    const conditions = ['1=1'];
+    const params = {};
+    if (direction) { conditions.push('l.direction = @direction'); params.direction = direction; }
+    if (category) { conditions.push('l.category = @category'); params.category = category; }
+    if (keyword) {
+      conditions.push('(l.description LIKE @kw OR l.category LIKE @kw OR o.order_no LIKE @kw)');
+      params.kw = `%${keyword}%`;
+    }
     const result = await query(`SELECT l.*, o.order_no, u.display_name AS creator_name
       FROM dbo.ledger_entries l
       LEFT JOIN dbo.orders o ON o.id = l.order_id
       LEFT JOIN dbo.users u ON u.id = l.created_by
-      ORDER BY l.created_at DESC`);
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY l.created_at DESC`, params);
     const rows = result.recordset.map((r) => [
       r.id, r.order_no || '', r.direction === 'income' ? '收入' : '支出',
       Number(r.amount).toFixed(2), r.category || '', r.description || '',

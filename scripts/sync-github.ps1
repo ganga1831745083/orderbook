@@ -12,10 +12,28 @@ $api = "https://api.github.com/repos/$owner/$repo"
 function Api($method, $url, $body) {
   $params = @{ Uri = $url; Method = $method; Headers = $headers; TimeoutSec = 90 }
   if ($body) { $params.Body = ($body | ConvertTo-Json -Depth 8 -Compress); $params.ContentType = 'application/json; charset=utf-8' }
-  return Invoke-RestMethod @params
+  for ($attempt = 1; $attempt -le 4; $attempt++) {
+    try { return Invoke-RestMethod @params }
+    catch {
+      $resp = $_.Exception.Response
+      if (-not $resp) { throw }
+      $code = [int]$resp.StatusCode
+      if ($code -eq 401) { throw 'GitHub token expired or lacks permission; check ~/.codebuddy/mcp.json' }
+      if ($code -eq 403 -and "$($_.Exception.Message)" -match 'rate limit') { $code = 429 }
+      if ($code -eq 429 -or $code -ge 500) {
+        $retry = 2 * $attempt
+        try {
+          $ra = $resp.Headers['Retry-After']
+          if ($ra) { $retry = [Math]::Min(30, [int]($ra -join '')) }
+        } catch {}
+        if ($attempt -lt 4) { Start-Sleep -Seconds $retry; continue }
+      }
+      throw
+    }
+  }
 }
 
-$sha1 = New-Object System.Security.Cryptography.SHA1Managed
+$sha1 = [System.Security.Cryptography.SHA1]::Create()
 function GitBlobSha([byte[]]$bytes) {
   $prefix = [System.Text.Encoding]::ASCII.GetBytes("blob $($bytes.Length)`0")
   $all = New-Object byte[] ($prefix.Length + $bytes.Length)
@@ -25,17 +43,19 @@ function GitBlobSha([byte[]]$bytes) {
 }
 
 $remoteTree = Api 'GET' "$api/git/trees/main?recursive=1"
+if ($remoteTree.truncated) { throw 'GitHub tree truncated; sync manually' }
 $remote = @{}
 foreach ($e in $remoteTree.tree) { if ($e.type -eq 'blob') { $remote[$e.path] = $e.sha } }
 
 $skipDirs = @('.codebuddy', '.git', 'node_modules', 'dist', 'uploads', '__pycache__')
-$skipExt = @('.log', '.zip', '.ahk', '.DS_Store')
+$skipExt = @('.log', '.zip', '.ahk', '.key', '.pem', '.pfx', '.bak')
 $files = Get-ChildItem $root -Recurse -File -Force | Where-Object {
   $rel = $_.FullName.Substring($root.Length + 1)
   $parts = $rel -split '\\'
   -not ($parts | Where-Object { $skipDirs -contains $_ }) -and
   -not ($skipExt -contains $_.Extension) -and
-  $_.Name -ne '.env' -and $_.Name -ne 'Thumbs.db'
+  $_.Name -ne '.DS_Store' -and $_.Name -ne 'Thumbs.db' -and
+  $_.Name -notmatch '^\.env(\.|$)'
 } | Sort-Object FullName
 
 $local = @{}
@@ -56,10 +76,11 @@ foreach ($rel in $local.Keys) {
   $tree += @{ path = $rel; mode = '100644'; type = 'blob'; sha = $blob.sha }
 }
 foreach ($rel in $remote.Keys) {
-  if (-not $local.ContainsKey($rel) -and $rel -ne 'README.md') {
-    $tree += @{ path = $rel; mode = '100644'; type = 'blob'; sha = $null }
-    $removed++
-  }
+  # Mirror local deletions while keeping protected README / LICENSE / .github files
+  if ($local.ContainsKey($rel)) { continue }
+  if ($rel -eq 'README.md' -or $rel -eq 'LICENSE' -or $rel -like '.github/*') { continue }
+  $tree += @{ path = $rel; mode = '100644'; type = 'blob'; sha = $null }
+  $removed++
 }
 if ($tree.Count -eq 0) {
   Write-Output "NO_CHANGES: GitHub $owner/$repo is up to date ($($local.Count) local files)"

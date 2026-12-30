@@ -3,15 +3,24 @@ function key(userId) {
 }
 
 export function loadCart(userId) {
-  try { return JSON.parse(uni.getStorageSync(key(userId)) || '{}'); } catch { return {}; }
+  try {
+    const data = JSON.parse(uni.getStorageSync(key(userId)) || '{}');
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch { return {}; }
 }
 
 export function saveCart(userId, cart) {
-  uni.setStorageSync(key(userId), JSON.stringify(cart));
+  try {
+    uni.setStorageSync(key(userId), JSON.stringify(cart));
+    if (typeof uni.$emit === 'function') uni.$emit('cart-updated');
+  } catch (e) {
+    uni.showToast({ title: '购物车保存失败，请检查存储空间', icon: 'none' });
+  }
 }
 
 export function clearCart(userId) {
   uni.removeStorageSync(key(userId));
+  if (typeof uni.$emit === 'function') uni.$emit('cart-updated');
 }
 
 export function cartLines(cart, products) {

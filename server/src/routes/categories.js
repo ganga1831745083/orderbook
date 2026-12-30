@@ -12,14 +12,6 @@ router.get('/', async (req, res, next) => {
     const result = await query('SELECT * FROM dbo.categories ORDER BY sort_order ASC, id ASC');
     res.json({ items: result.recordset });
   } catch (err) {
-    if (/Invalid object name.*categories/i.test(err.message || '')) {
-      try {
-        const { ensureSchema } = await import('../migrate.js');
-        await ensureSchema();
-        const retry = await query('SELECT * FROM dbo.categories ORDER BY sort_order ASC, id ASC');
-        return res.json({ items: retry.recordset });
-      } catch (e) { return next(e); }
-    }
     next(err);
   }
 });

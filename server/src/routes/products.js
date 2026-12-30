@@ -30,14 +30,19 @@ router.get('/', async (req, res, next) => {
       stock_desc: 'stock DESC, id DESC',
       name: 'name ASC, id DESC'
     })[sort] || 'id DESC';
-    const pageNum = Math.max(1, Math.floor(Number(page) || 1));
-    const pageSize = Math.min(100, Math.max(1, Math.floor(Number(page_size) || 0)));
+    const pageNum = Math.max(1, Math.min(100000, Math.floor(Number(page) || 1)));
+    const pageSize = (req.query.page_size === undefined || req.query.page_size === '')
+      ? 0
+      : Math.min(100, Math.max(1, Math.floor(Number(req.query.page_size) || 1)));
+    const selectCols = req.user.role === 'admin'
+      ? '*'
+      : 'id, name, sku, category, unit, price, stock, status, remark, image_url, created_at, updated_at';
     const where = conditions.join(' AND ');
     const cnt = await query(`SELECT COUNT(*) AS total FROM dbo.products WHERE ${where}`, params);
     const total = Number(cnt.recordset[0].total || 0);
     const sqlText = pageSize
-      ? `SELECT * FROM dbo.products WHERE ${where} ORDER BY ${orderBy} OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`
-      : `SELECT * FROM dbo.products WHERE ${where} ORDER BY ${orderBy}`;
+      ? `SELECT ${selectCols} FROM dbo.products WHERE ${where} ORDER BY ${orderBy} OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY`
+      : `SELECT ${selectCols} FROM dbo.products WHERE ${where} ORDER BY ${orderBy}`;
     const result = await query(sqlText, pageSize
       ? { ...params, offset: (pageNum - 1) * pageSize, pageSize }
       : params);
@@ -258,7 +263,10 @@ router.post('/import', adminMiddleware, async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const item = await queryOne('SELECT * FROM dbo.products WHERE id = @id', { id: Number(req.params.id) });
+    const cols = req.user.role === 'admin'
+      ? '*'
+      : 'id, name, sku, category, unit, price, stock, status, remark, image_url, created_at, updated_at';
+    const item = await queryOne(`SELECT ${cols} FROM dbo.products WHERE id = @id`, { id: Number(req.params.id) });
     if (!item) return res.status(404).json({ error: '商品不存在' });
     res.json({ item });
   } catch (err) {
@@ -384,11 +392,11 @@ router.post('/:id/stock', adminMiddleware, async (req, res, next) => {
     reqTx.input('qty', sql.Int, qty);
     const updated = await reqTx.query(
       `UPDATE dbo.products SET stock = stock + @qty, updated_at = SYSDATETIME()
-       OUTPUT INSERTED.* WHERE id = @id`
+       OUTPUT INSERTED.* WHERE id = @id AND stock + @qty >= 0`
     );
     if (!updated.recordset.length) {
       await tx.rollback();
-      return res.status(404).json({ error: '商品不存在' });
+      return res.status(400).json({ error: '库存不足，不能扣减为负数' });
     }
     let batch = null;
     if (qty > 0) {
@@ -404,15 +412,17 @@ router.post('/:id/stock', adminMiddleware, async (req, res, next) => {
       batch = (await b.query(`INSERT INTO dbo.purchase_batches
         (product_id, unit_cost, quantity, remaining, created_by, supplier, purchase_no, remark)
         OUTPUT INSERTED.* VALUES (@product_id, @unit_cost, @qty, @qty, @created_by, @supplier, @purchase_no, @remark)`)).recordset[0];
-      const c = new sql.Request(tx);
-      c.input('id', sql.Int, id);
-      c.input('cost', sql.Decimal(18, 2), cost);
-      await c.query(`UPDATE dbo.products SET cost_price = @cost WHERE id = @id`);
+      if (cost > 0) {
+        const c = new sql.Request(tx);
+        c.input('id', sql.Int, id);
+        c.input('cost', sql.Decimal(18, 2), cost);
+        await c.query(`UPDATE dbo.products SET cost_price = @cost WHERE id = @id`);
+      }
     } else {
       // 盘点扣减：按先进先出冲减批次余量
       let left = Math.abs(qty);
       const batches = (await new sql.Request(tx).input('product_id', sql.Int, id)
-        .query(`SELECT id, remaining FROM dbo.purchase_batches WITH (UPDLOCK)
+        .query(`SELECT id, remaining FROM dbo.purchase_batches WITH (UPDLOCK, HOLDLOCK)
           WHERE product_id = @product_id AND remaining > 0 ORDER BY purchased_at ASC, id ASC`)).recordset;
       for (const bt of batches) {
         if (left <= 0) break;
@@ -420,8 +430,12 @@ router.post('/:id/stock', adminMiddleware, async (req, res, next) => {
         const u = new sql.Request(tx);
         u.input('bid', sql.Int, bt.id);
         u.input('take', sql.Int, take);
-        await u.query(`UPDATE dbo.purchase_batches SET remaining = remaining - @take WHERE id = @bid`);
+        await u.query(`UPDATE dbo.purchase_batches SET remaining = remaining - @take WHERE id = @bid AND remaining >= @take`);
         left -= take;
+      }
+      if (left > 0) {
+        await tx.rollback();
+        return res.status(400).json({ error: '采购批次余量不足，无法完成扣减' });
       }
     }
     const m = new sql.Request(tx);

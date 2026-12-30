@@ -1,7 +1,7 @@
 function escapeCell(value) {
   let s = value === null || value === undefined ? '' : String(value);
   // 防止 CSV 公式注入：以 = + - @ 或制表/回车开头的文本在 Excel 中会被当作公式
-  if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) {
+  if (/^[=+\-@\t\r]/.test(s.trimStart()) && !/^-\d+(\.\d+)?$/.test(s.trimStart())) {
     s = `'${s}`;
   }
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;

@@ -84,6 +84,7 @@ import AppTabBar from '../../components/AppTabBar.vue';
 const mode = ref('selection');
 const keyword = ref('');
 const products = ref([]);
+const allProducts = ref([]);
 const customProducts = ref([]);
 const cart = ref({});
 const customerName = ref('');
@@ -102,7 +103,7 @@ source.value = 'miniprogram';
 // #endif
 
 const cartLines = computed(() => {
-  const map = new Map([...products.value, ...customProducts.value].map((p) => [p.id, p]));
+  const map = new Map([...allProducts.value, ...products.value, ...customProducts.value].map((p) => [p.id, p]));
   return Object.entries(cart.value)
     .filter(([, qty]) => Number(qty) > 0)
     .map(([id, qty]) => {
@@ -123,8 +124,13 @@ const total = computed(() => cartLines.value.reduce((s, l) => s + l.subtotal, 0)
 
 async function loadProducts() {
   try {
-    const res = await request(`/api/products?status=active&keyword=${encodeURIComponent(keyword.value)}`);
-    products.value = res.items;
+    const kw = keyword.value.trim();
+    const [all, res] = await Promise.all([
+      request('/api/products?status=active'),
+      kw ? request(`/api/products?status=active&keyword=${encodeURIComponent(kw)}`) : Promise.resolve(null)
+    ]);
+    allProducts.value = all.items;
+    products.value = res ? res.items : all.items;
     // 前台从商品页带入的已选商品
     const pre = uni.getStorageSync('client_cart');
     if (pre) {
@@ -148,7 +154,7 @@ function changeQty(p, delta) {
 function applyParsed(data) {
   parsedCustomer.value = data.customer_name || '';
   parsedItems.value = (data.items || []).map((it) => {
-    const matched = [...products.value, ...customProducts.value].find((p) => p.name === it.name || p.id === it.product_id);
+    const matched = [...allProducts.value, ...products.value, ...customProducts.value].find((p) => p.name === it.name || p.id === it.product_id);
     return {
       product_id: matched ? matched.id : null,
       name: matched ? matched.name : (it.name || ''),
@@ -217,6 +223,11 @@ function mergeParsed() {
   const extra = parsedItems.value.filter((it) => it.name && Number(it.quantity) > 0);
   if (!extra.length) return uni.showToast({ title: '没有可加入的商品', icon: 'none' });
   for (const it of extra) {
+    if (it.product_id) {
+      const p = allProducts.value.find((x) => x.id === it.product_id);
+      const next = (cart.value[it.product_id] || 0) + Number(it.quantity);
+      if (p && next > p.stock) return uni.showToast({ title: `${p.name} 库存不足`, icon: 'none' });
+    }
     if (!customerName.value && parsedCustomer.value) customerName.value = parsedCustomer.value;
     if (it.product_id) {
       cart.value = { ...cart.value, [it.product_id]: (cart.value[it.product_id] || 0) + Number(it.quantity) };

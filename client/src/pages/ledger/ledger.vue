@@ -197,7 +197,7 @@ function remove(e) {
   });
 }
 async function exportCsv() {
-  try { await downloadCsv('/api/ledger/export.csv', '记账流水.csv'); }
+  try { await downloadCsv(`/api/ledger/export.csv?direction=${encodeURIComponent(direction.value)}`, '记账流水.csv'); }
   catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
 }
 async function exportProfit() {

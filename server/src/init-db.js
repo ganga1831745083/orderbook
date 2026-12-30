@@ -182,26 +182,36 @@ function imageMap() {
 
 export async function backfillSeedImages(pool) {
   const images = imageMap();
+  const reqDb = pool.request();
+  const tuples = [];
+  let i = 0;
   for (const [name, sku] of DEMO_PRODUCTS) {
-    const url = images.get(sku);
-    await pool.request()
-      .input('sku', sql.NVarChar(80), sku)
-      .input('name', sql.NVarChar(200), name)
-      .input('url', sql.NVarChar(500), url)
-      .query(`UPDATE dbo.products SET image_url = @url
-        WHERE (sku = @sku OR name = @name)
-          AND (image_url IS NULL OR image_url = N'' OR image_url LIKE N'/static/seed/%')`);
+    reqDb.input(`sku${i}`, sql.NVarChar(80), sku);
+    reqDb.input(`name${i}`, sql.NVarChar(200), name);
+    reqDb.input(`url${i}`, sql.NVarChar(500), images.get(sku));
+    tuples.push(`(@sku${i}, @name${i}, @url${i})`);
+    i++;
   }
-  for (const [legacy, url] of [
+  await reqDb.query(`UPDATE p SET image_url = v.url
+    FROM dbo.products p JOIN (VALUES ${tuples.join(',')}) AS v(sku, name, url)
+      ON (p.sku = v.sku OR p.name = v.name)
+    WHERE p.image_url IS NULL OR p.image_url = N'' OR p.image_url LIKE N'/static/seed/%'`);
+
+  const legacy = [
     ['示例商品-矿泉水', '/static/seed/water.jpg'],
     ['示例商品-咖啡', '/static/seed/coffee.jpg'],
     ['示例商品-笔记本', '/static/seed/notebook.jpg']
-  ]) {
-    await pool.request()
-      .input('name', sql.NVarChar(200), legacy)
-      .input('url', sql.NVarChar(500), url)
-      .query(`UPDATE dbo.products SET image_url = @url WHERE name = @name AND (image_url IS NULL OR image_url = N'')`);
-  }
+  ];
+  const lr = pool.request();
+  const legacyTuples = legacy.map(([name, url], k) => {
+    lr.input(`lname${k}`, sql.NVarChar(200), name);
+    lr.input(`lurl${k}`, sql.NVarChar(500), url);
+    return `(@lname${k}, @lurl${k})`;
+  });
+  await lr.query(`UPDATE p SET image_url = v.url
+    FROM dbo.products p JOIN (VALUES ${legacyTuples.join(',')}) AS v(name, url)
+      ON p.name = v.name
+    WHERE p.image_url IS NULL OR p.image_url = N''`);
 }
 
 async function createPurchaseBatches(pool, productMap, skus, adminId) {

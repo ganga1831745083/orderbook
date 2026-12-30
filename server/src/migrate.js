@@ -14,9 +14,23 @@ function splitBatches(script) {
     .filter(Boolean);
 }
 
+let ensurePromise = null;
+
 // 幂等迁移：绿联复用旧 db-init 容器时，由 server 启动时自动补齐新表与新字段
-export async function ensureSchema() {
+export function ensureSchema() {
+  if (ensurePromise) return ensurePromise;
+  ensurePromise = runEnsureSchema().catch((err) => {
+    ensurePromise = null;
+    throw err;
+  });
+  return ensurePromise;
+}
+
+async function runEnsureSchema() {
   const dbName = config.database || 'OrderBookDB';
+  if (!/^[A-Za-z0-9_]+$/.test(dbName)) {
+    throw new Error('DB_NAME 只能包含字母、数字和下划线');
+  }
   const schemaText = fs.readFileSync(schemaPath, 'utf8').replace(/OrderBookDB/g, dbName);
   const batches = splitBatches(schemaText);
 

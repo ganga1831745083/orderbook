@@ -318,3 +318,44 @@ BEGIN
     VALUES (N'admin', N'$2a$10$replace.with.bcrypt.hash', N'管理员', N'admin');
 END
 GO
+
+-- 常用查询二级索引（幂等，提升商品/订单/FIFO/报表查询性能）
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_products_sku' AND object_id = OBJECT_ID(N'dbo.products'))
+    CREATE UNIQUE INDEX IX_products_sku ON dbo.products(sku) WHERE sku IS NOT NULL AND LTRIM(RTRIM(sku)) <> N'';
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_products_status_category' AND object_id = OBJECT_ID(N'dbo.products'))
+    CREATE INDEX IX_products_status_category ON dbo.products(status, category, price, stock);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_orders_created_by_date' AND object_id = OBJECT_ID(N'dbo.orders'))
+    CREATE INDEX IX_orders_created_by_date ON dbo.orders(created_by, created_at DESC);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_orders_status_date' AND object_id = OBJECT_ID(N'dbo.orders'))
+    CREATE INDEX IX_orders_status_date ON dbo.orders(status, created_at DESC);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_order_items_order_id' AND object_id = OBJECT_ID(N'dbo.order_items'))
+    CREATE INDEX IX_order_items_order_id ON dbo.order_items(order_id);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_order_batch_usages_order_id' AND object_id = OBJECT_ID(N'dbo.order_batch_usages'))
+    CREATE INDEX IX_order_batch_usages_order_id ON dbo.order_batch_usages(order_id, order_item_id);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_purchase_batches_fifo' AND object_id = OBJECT_ID(N'dbo.purchase_batches'))
+    CREATE INDEX IX_purchase_batches_fifo ON dbo.purchase_batches(product_id, purchased_at, id) INCLUDE (remaining, unit_cost);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_stock_movements_product_date' AND object_id = OBJECT_ID(N'dbo.stock_movements'))
+    CREATE INDEX IX_stock_movements_product_date ON dbo.stock_movements(product_id, created_at DESC);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_stocktake_items_stocktake_id' AND object_id = OBJECT_ID(N'dbo.stocktake_items'))
+    CREATE INDEX IX_stocktake_items_stocktake_id ON dbo.stocktake_items(stocktake_id);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_point_entries_user_id' AND object_id = OBJECT_ID(N'dbo.point_entries'))
+    CREATE INDEX IX_point_entries_user_id ON dbo.point_entries(user_id, id DESC);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ledger_entries_created_at' AND object_id = OBJECT_ID(N'dbo.ledger_entries'))
+    CREATE INDEX IX_ledger_entries_created_at ON dbo.ledger_entries(created_at DESC);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ledger_entries_order_id' AND object_id = OBJECT_ID(N'dbo.ledger_entries'))
+    CREATE INDEX IX_ledger_entries_order_id ON dbo.ledger_entries(order_id) WHERE order_id IS NOT NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_attachments_created_by' AND object_id = OBJECT_ID(N'dbo.attachments'))
+    CREATE INDEX IX_attachments_created_by ON dbo.attachments(created_by, id DESC);
+GO

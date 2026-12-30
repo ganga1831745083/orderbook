@@ -77,7 +77,7 @@
         <text>最近备份：<b>{{ backup.latest.time }}</b>　文件：{{ backup.latest.name }}　大小：{{ (backup.latest.size_bytes / 1024 / 1024).toFixed(2) }} MB</text>
         <text class="backup-ok">正常 · 保留 {{ backup.retention_days }} 天 · 共 {{ backup.count }} 个备份</text>
       </view>
-      <view v-else class="backup-warn">暂无备份文件，请确认 orderbook-backup 容器运行中且备份目录可写</view>
+      <view v-else class="backup-warn">{{ backupError || '暂无备份文件，请确认 orderbook-backup 容器运行中且备份目录可写' }}</view>
     </view>
 
     <view class="panel" v-if="lowStock.length">
@@ -142,7 +142,7 @@ const trendSvg = computed(() => {
   const step = Math.pow(10, Math.floor(Math.log10(peak)));
   const top = Math.ceil(peak / step) * step;
   const y = (v) => T + plotH - (Number(v) / top) * plotH;
-  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="220" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="auto" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">`;
   for (let i = 0; i <= 4; i++) {
     const val = (top * i) / 4;
     const yy = y(val);
@@ -222,14 +222,20 @@ const topBars = computed(() => {
   }));
 });
 
+const backupError = ref('');
 async function loadBackup() {
-  try { backup.value = await request('/api/backup/status'); }
-  catch (e) { backup.value = { latest: null, count: 0, retention_days: 7 }; }
+  try {
+    backup.value = await request('/api/backup/status');
+    backupError.value = backup.value && backup.value.ok === false ? '备份目录未挂载或无备份文件' : '';
+  } catch (e) {
+    backupError.value = '备份状态获取失败：' + (e.message || '未知错误');
+  }
 }
 async function load() {
   try {
-    const u = uni.getStorageSync('user');
-    if (u) user.value = JSON.parse(u);
+    let u = {};
+    try { u = JSON.parse(uni.getStorageSync('user') || '{}') || {}; } catch {}
+    user.value = u;
     const [s, o, p, c] = await Promise.all([
       request('/api/ledger/summary'),
       request('/api/orders?page=1&page_size=8'),

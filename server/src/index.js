@@ -24,8 +24,13 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ extended: true }));
-app.use('/uploads', express.static(path.resolve(__dirname, '../uploads')));
-app.use('/static', express.static(path.resolve(__dirname, '../public')));
+app.use('/uploads', express.static(path.resolve(__dirname, '../uploads'), {
+  setHeaders(res) { res.setHeader('X-Content-Type-Options', 'nosniff'); }
+}));
+app.use('/static', express.static(path.resolve(__dirname, '../public'), {
+  maxAge: '30d',
+  setHeaders(res) { res.setHeader('X-Content-Type-Options', 'nosniff'); }
+}));
 
 app.get('/api/health', async (req, res) => {
   try {
@@ -61,7 +66,7 @@ app.use((err, req, res, next) => {
   if (err.code === 'EAI_AGAIN' || err.code === 'ECONNABORTED') {
     return res.status(502).json({ error: 'AI 服务连接超时，请检查 AI_BASE_URL 配置或稍后重试' });
   }
-  const safeMsg = err.isAxiosError ? 'AI 服务返回错误，请检查密钥与模型配置' : (err.message || '服务器内部错误');
+  const safeMsg = err.isAxiosError ? 'AI 服务返回错误，请检查密钥与模型配置' : '服务器内部错误';
   res.status(500).json({ error: safeMsg });
 });
 

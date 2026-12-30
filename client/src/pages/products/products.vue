@@ -22,7 +22,7 @@
         </thead>
         <tbody>
           <tr v-for="p in items" :key="p.id">
-            <td><image v-if="p.image_url" :src="apiOrigin + p.image_url" class="thumb" mode="aspectFill" /><view v-else class="thumb ph">无图</view></td>
+            <td><image v-if="p.image_url" :src="imgSrc(p.image_url)" class="thumb" mode="aspectFill" /><view v-else class="thumb ph">无图</view></td>
             <td class="bold">{{ p.name }}</td>
             <td>{{ p.sku || '—' }}</td>
             <td>{{ p.category || '—' }}</td>
@@ -50,7 +50,7 @@
         <view class="field full">
           <view class="label">商品图片（单图）</view>
           <view class="img-row">
-            <image v-if="form.image_url" :src="apiOrigin + form.image_url" class="preview" mode="aspectFill" />
+            <image v-if="form.image_url" :src="imgSrc(form.image_url)" class="preview" mode="aspectFill" />
             <view v-else class="preview ph">未上传</view>
             <view>
               <button class="btn-plain" size="mini" @click="chooseImage">选择图片</button>
@@ -74,7 +74,7 @@
       </view>
       <template #footer>
         <button class="btn-ghost" size="mini" @click="showForm = false">取消</button>
-        <button class="btn-primary" size="mini" :loading="saving" @click="save">保存</button>
+        <button class="btn-primary" size="mini" :disabled="saving" :loading="saving" @click="save">保存</button>
       </template>
     </AdminModal>
 
@@ -151,9 +151,10 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue';
 import { onShow, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app';
 import { request, uploadFile, downloadCsv } from '../../utils/request.js';
+import { getApiBase } from '../../utils/config.js';
 import AdminShell from '../../components/AdminShell.vue';
 import AdminModal from '../../components/AdminModal.vue';
 import Pagination from '../../components/Pagination.vue';
@@ -188,32 +189,34 @@ const sortLabels = ['默认排序', '价格从低到高', '价格从高到低', 
 const sortValues = ['default', 'price_asc', 'price_desc', 'stock_asc', 'stock_desc', 'name'];
 const sortIndex = ref(0);
 const form = reactive({ name: '', sku: '', category: '', unit: '件', price: 0, stock: 0, remark: '', image_url: '' });
-const apiOrigin = computed(() => {
-  // #ifdef H5
-  return window.location.origin;
-  // #endif
-  // #ifndef H5
-  return '';
-  // #endif
-});
+function imgSrc(u) {
+  if (!u) return '';
+  if (/^https?:\/\//i.test(u)) return u;
+  return getApiBase() + (u.startsWith('/') ? u : '/' + u);
+}
 
 function formatTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : ''; }
 function reasonLabel(r) { return ({ order: '订单出库', cancel: '取消退回', purchase: '采购入库', adjust: '盘点调整' })[r] || r; }
 
+let loadSeq = 0;
 async function load(append = false) {
+  const seq = ++loadSeq;
   try {
     const catName = catFilterIndex.value > 0 ? categoryFilterNames.value[catFilterIndex.value] : '';
     const [res, cat] = await Promise.all([
       request(`/api/products?status=all&keyword=${encodeURIComponent(keyword.value)}&category=${encodeURIComponent(catName)}&sort=${sortValues[sortIndex.value]}&page=${page.value}&page_size=${pageSize.value}`),
       request('/api/categories')
     ]);
+    if (seq !== loadSeq) return;
     total.value = Number(res.total || 0);
     pages.value = Math.max(1, Number(res.pages || 1));
     items.value = append ? [...items.value, ...res.items] : res.items;
     finished.value = items.value.length >= total.value;
     categories.value = cat.items;
-  } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
-  finally { loadingMore.value = false; }
+  } catch (e) {
+    if (append && seq === loadSeq) page.value = Math.max(1, page.value - 1);
+    uni.showToast({ title: e.message, icon: 'none' });
+  } finally { loadingMore.value = false; }
 }
 function isMobileH5() {
   // #ifdef H5
@@ -267,7 +270,7 @@ function parseImportCsv(text) {
         if (src[i + 1] === '"') { cell += '"'; i++; }
         else inQuotes = false;
       } else cell += ch;
-    } else if (ch === '"') inQuotes = true;
+    } else if (ch === '"' && cell === '') inQuotes = true;
     else if (ch === ',') { row.push(cell); cell = ''; }
     else if (ch === '\n') { row.push(cell); cell = ''; records.push(row); row = []; }
     else if (ch === '\r') { /* skip */ }
@@ -303,7 +306,9 @@ function parseImportCsv(text) {
       if (key === 'name') continue;
       const idx = cols[key];
       if (idx < 0) continue;
-      out[key] = String(r[idx] ?? '').trim();
+      const val = String(r[idx] ?? '').trim();
+      if (key === 'remark' && val === '') continue;
+      out[key] = val;
     }
     return out;
   });
@@ -314,18 +319,22 @@ function pickImportFile() {
   input.type = 'file';
   input.accept = '.csv,text/csv';
   input.onchange = () => {
+    importRows.value = [];
+    importResult.value = null;
     const file = input.files && input.files[0];
     if (!file) return;
     if (file.size > 5 * 1024 * 1024) return uni.showToast({ title: '文件不能超过 5MB', icon: 'none' });
     importFile.value = file.name;
-    importResult.value = null;
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const rows = parseImportCsv(String(reader.result || ''));
         if (!rows.length) {
-          importRows.value = [];
           return uni.showToast({ title: 'CSV 中没有数据行', icon: 'none' });
+        }
+        if (rows.length > 2000) {
+          importRows.value = [];
+          return uni.showToast({ title: '单次最多导入 2000 行，请拆分文件', icon: 'none' });
         }
         importRows.value = rows;
       } catch (e) {
@@ -333,7 +342,11 @@ function pickImportFile() {
         uni.showToast({ title: e.message || 'CSV 解析失败', icon: 'none' });
       }
     };
-    reader.onerror = () => uni.showToast({ title: '读取文件失败', icon: 'none' });
+    reader.onerror = () => {
+      importRows.value = [];
+      importFile.value = '';
+      uni.showToast({ title: '读取文件失败', icon: 'none' });
+    };
     reader.readAsText(file, 'utf-8');
   };
   input.click();
@@ -395,6 +408,7 @@ async function chooseImage() {
   } catch (e) { uni.showToast({ title: '选择图片失败', icon: 'none' }); }
 }
 async function save() {
+  if (saving.value) return;
   if (!form.name.trim()) return uni.showToast({ title: '请填写商品名称', icon: 'none' });
   saving.value = true;
   try {
@@ -403,15 +417,23 @@ async function save() {
     else await request('/api/products', { method: 'POST', data: payload });
     showForm.value = false;
     uni.showToast({ title: '已保存', icon: 'success' });
+    page.value = 1;
+    finished.value = false;
     load();
   } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
   finally { saving.value = false; }
 }
+let toggling = false;
 async function toggleStatus(p) {
+  if (toggling) return;
+  toggling = true;
   try {
     await request(`/api/products/${p.id}`, { method: 'PUT', data: { status: p.status === 'active' ? 'disabled' : 'active' } });
+    page.value = 1;
+    finished.value = false;
     load();
   } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
+  finally { toggling = false; }
 }
 async function openBatches(p) {
   stockTarget.value = p;
@@ -426,16 +448,25 @@ async function openHistory(p) {
   catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
 }
 
+function onWindowScroll() {
+  if (window.innerWidth > 820 || loadingMore.value || finished.value) return;
+  if (window.innerHeight + window.scrollY >= Math.max(document.body.scrollHeight, document.documentElement.scrollHeight) - 120) loadMore();
+}
 onMounted(() => {
-  load();
   // #ifdef H5
-  window.addEventListener('scroll', () => {
-    if (window.innerWidth > 820 || loadingMore.value || finished.value) return;
-    if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 120) loadMore();
-  }, { passive: true });
+  window.addEventListener('scroll', onWindowScroll, { passive: true });
   // #endif
 });
-onShow(() => load());
+onUnmounted(() => {
+  // #ifdef H5
+  window.removeEventListener('scroll', onWindowScroll);
+  // #endif
+});
+onShow(() => {
+  page.value = 1;
+  finished.value = false;
+  load();
+});
 onReachBottom(() => loadMore());
 onPullDownRefresh(async () => {
   page.value = 1;

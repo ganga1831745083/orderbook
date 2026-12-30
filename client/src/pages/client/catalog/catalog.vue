@@ -3,7 +3,7 @@
     <view class="head">
       <view>
         <view class="h-title">{{ displayName }}，欢迎下单</view>
-        <view class="h-sub">选好商品数量后点击「去结算」进入购物车 · v22</view>
+        <view class="h-sub">选好商品数量后点击「去结算」进入购物车 · v23</view>
       </view>
       <view class="head-right">
         <view class="points-box">
@@ -29,7 +29,7 @@
     <view class="layout">
       <view class="goods">
         <view class="card product" v-for="p in products" :key="p.id">
-          <image v-if="p.image_url" :src="apiOrigin + p.image_url" class="p-img" mode="aspectFill" />
+          <image v-if="p.image_url" :src="imgSrc(p.image_url)" class="p-img" mode="aspectFill" />
           <view v-else class="p-img placeholder">无图</view>
           <view class="p-main">
             <view class="p-name">{{ p.name }}</view>
@@ -87,9 +87,10 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { onShow, onReachBottom, onPullDownRefresh } from '@dcloudio/uni-app';
 import { request } from '../../../utils/request.js';
+import { getApiBase } from '../../../utils/config.js';
 import { loadCart, saveCart, cartLines, cartTotal } from '../../../utils/cart.js';
 import AppTabBar from '../../../components/AppTabBar.vue';
 import Pagination from '../../../components/Pagination.vue';
@@ -116,21 +117,20 @@ const pointsAvailable = ref(0);
 const pointsFrozen = ref(0);
 const cartIcon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>');
 const cartIconBlue = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#1677ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>');
-const apiOrigin = computed(() => {
-  // #ifdef H5
-  return window.location.origin;
-  // #endif
-  // #ifndef H5
-  return '';
-  // #endif
-});
+function imgSrc(u) {
+  if (!u) return '';
+  if (/^https?:\/\//i.test(u)) return u;
+  return getApiBase() + (u.startsWith('/') ? u : '/' + u);
+}
 
 const lines = computed(() => cartLines(cart.value, allProducts.value));
 const cartCount = computed(() => lines.value.length);
 const cartQty = computed(() => lines.value.reduce((s, l) => s + l.quantity, 0));
 const originalTotal = computed(() => cartTotal(lines.value));
 
+let loadSeq = 0;
 async function load(append = false) {
+  const seq = ++loadSeq;
   try {
     const u = JSON.parse(uni.getStorageSync('user') || '{}');
     userId.value = u.id || 0;
@@ -142,6 +142,7 @@ async function load(append = false) {
       request('/api/auth/me'),
       request('/api/categories')
     ]);
+    if (seq !== loadSeq) return;
     total.value = Number(p.total || 0);
     pages.value = Math.max(1, Number(p.pages || 1));
     products.value = append ? [...products.value, ...p.items] : p.items;
@@ -151,8 +152,10 @@ async function load(append = false) {
     pointsAvailable.value = Number(me.user.points_available || 0);
     pointsFrozen.value = Number(me.user.points_frozen || 0);
     cart.value = loadCart(userId.value);
-  } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
-  finally { loadingMore.value = false; }
+  } catch (e) {
+    if (append && seq === loadSeq) page.value = Math.max(1, page.value - 1);
+    uni.showToast({ title: e.message, icon: 'none' });
+  } finally { loadingMore.value = false; }
 }
 function isMobileH5() {
   // #ifdef H5
@@ -204,12 +207,20 @@ function clear() { cart.value = {}; saveCart(userId.value, cart.value); }
 function goCheckout() { uni.reLaunch({ url: '/pages/client/cart/cart' }); }
 
 onMounted(() => {
-  load();
   // #ifdef H5
   window.addEventListener('scroll', onWindowScroll, { passive: true });
   // #endif
 });
-onShow(() => load());
+onUnmounted(() => {
+  // #ifdef H5
+  window.removeEventListener('scroll', onWindowScroll);
+  // #endif
+});
+onShow(() => {
+  page.value = 1;
+  finished.value = false;
+  load();
+});
 onReachBottom(() => loadMore());
 onPullDownRefresh(async () => {
   page.value = 1;
@@ -232,7 +243,7 @@ onPullDownRefresh(async () => {
 .p-frozen { opacity: .85; margin-top: 4px; }
 .toolbar { margin-bottom: 10px; }
 .filter-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.cat-tabs { flex: 1; white-space: nowrap; }
+.cat-tabs { flex: 1; min-width: 0; width: 0; white-space: nowrap; }
 .cat-tab { display: inline-block; padding: 6px 14px; margin-right: 8px; background: #fff; border: 1px solid #e8eaed; border-radius: 16px; font-size: 13px; color: #6b7280; }
 .cat-tab.active { background: #1677ff; color: #fff; border-color: #1677ff; font-weight: 600; }
 .sort-pick { background: #fff; border: 1px solid #e8eaed; border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #6b7280; white-space: nowrap; }
@@ -267,7 +278,7 @@ onPullDownRefresh(async () => {
 .sum-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; }
 .sum-num { font-size: 17px; font-weight: 700; color: #1677ff; }
 .btn-submit { margin-top: 12px; background: #1677ff; color: #fff; border-radius: 8px; height: 42px; line-height: 42px; font-size: 15px; }
-.mobile-cart-bar { display: none; }
+.mobile-cart-bar, .mobile-cart-fab { display: none; }
 .back-top {
   position: fixed; right: 26px; bottom: 28px; z-index: 58;
   width: 46px; height: 46px; border-radius: 50%;
@@ -294,7 +305,7 @@ onPullDownRefresh(async () => {
   .layout { display: block; }
   .cart-panel { display: none; }
   .mobile-cart-fab {
-    display: flex; position: fixed; right: 16px; bottom: calc(124rpx + 16px);
+    display: flex; position: fixed; right: 16px; bottom: calc(112rpx + env(safe-area-inset-bottom) + 16px);
     z-index: 55; width: 52px; height: 52px; border-radius: 50%;
     background: #1677ff; align-items: center; justify-content: center;
     box-shadow: 0 6px 18px rgba(22,119,255,.4);
@@ -304,9 +315,9 @@ onPullDownRefresh(async () => {
     line-height: 20px; padding: 0 5px; border-radius: 10px; background: #ef4444;
     color: #fff; font-size: 11px; font-weight: 700; text-align: center;
   }
-  .pad { height: 150rpx; }
+  .pad { height: calc(112rpx + env(safe-area-inset-bottom) + 24px); }
   .back-top {
-    right: 16px; bottom: calc(124rpx + 80px);
+    right: 16px; bottom: calc(112rpx + env(safe-area-inset-bottom) + 80px);
     width: 46px; height: 46px;
     box-shadow: 0 4px 14px rgba(15, 23, 42, .18);
   }

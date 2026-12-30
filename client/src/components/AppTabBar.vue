@@ -17,7 +17,8 @@
 </template>
 
 <script setup>
-import { computed } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
+import { onShow } from '@dcloudio/uni-app';
 import { IS_CLIENT } from '../utils/mode.js';
 import { loadCart } from '../utils/cart.js';
 
@@ -28,13 +29,22 @@ const clientTabs = [
   { url: '/pages/client/myorders/myorders', text: '我的订单', icon: '订' },
   { url: '/pages/client/profile/profile', text: '我的', icon: '我' }
 ];
-const cartQty = computed(() => {
+const cartQty = ref(0);
+function refreshCart() {
   try {
     const uid = JSON.parse(uni.getStorageSync('user') || '{}').id || 0;
     const c = loadCart(uid);
-    return Object.values(c).reduce((s, q) => s + (Number(q) > 0 ? Number(q) : 0), 0);
-  } catch { return 0; }
+    cartQty.value = Object.values(c).reduce((s, q) => s + (Number(q) > 0 ? Number(q) : 0), 0);
+  } catch { cartQty.value = 0; }
+}
+onMounted(() => {
+  refreshCart();
+  if (typeof uni.$on === 'function') uni.$on('cart-updated', refreshCart);
 });
+onUnmounted(() => {
+  if (typeof uni.$off === 'function') uni.$off('cart-updated', refreshCart);
+});
+onShow(refreshCart);
 
 function switchTo(url) {
   if (url === props.current) return;
