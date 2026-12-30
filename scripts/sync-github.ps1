@@ -55,7 +55,7 @@ $files = Get-ChildItem $root -Recurse -File -Force | Where-Object {
   -not ($parts | Where-Object { $skipDirs -contains $_ }) -and
   -not ($skipExt -contains $_.Extension) -and
   $_.Name -ne '.DS_Store' -and $_.Name -ne 'Thumbs.db' -and
-  $_.Name -notmatch '^\.env(\.|$)'
+  ($_.Name -eq '.env.example' -or ($_.Name -ne '.env' -and $_.Name -notmatch '^\.env(\.|$)'))
 } | Sort-Object FullName
 
 $local = @{}
