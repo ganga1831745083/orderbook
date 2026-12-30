@@ -1,0 +1,18 @@
+# 敏感配置（含数据库密码、JWT 密钥、AI 密钥）
+.env
+**/.env
+!**/.env.example
+
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+
+# 上传的订单附件
+server/uploads/
+
+# 系统临时文件
+*.log
+.DS_Store
+Thumbs.db

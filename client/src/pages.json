@@ -1,0 +1,24 @@
+{
+  "pages": [
+    { "path": "pages/login/login", "style": { "navigationBarTitleText": "登录" } },
+    { "path": "pages/index/index", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/order/order", "style": { "navigationBarTitleText": "下单" } },
+    { "path": "pages/products/products", "style": { "navigationStyle": "custom", "enablePullDownRefresh": true, "onReachBottomDistance": 80 } },
+    { "path": "pages/orders/orders", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/ledger/ledger", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/client/catalog/catalog", "style": { "navigationBarTitleText": "商品", "enablePullDownRefresh": true, "onReachBottomDistance": 80 } },
+    { "path": "pages/client/cart/cart", "style": { "navigationBarTitleText": "购物车" } },
+    { "path": "pages/client/myorders/myorders", "style": { "navigationBarTitleText": "我的订单" } },
+    { "path": "pages/client/profile/profile", "style": { "navigationBarTitleText": "个人中心" } },
+    { "path": "pages/admin/users/users", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/admin/audit/audit", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/admin/purchase/purchase", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/admin/categories/categories", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/admin/stocktake/stocktake", "style": { "navigationStyle": "custom" } }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f5f6f8"
+  }
+}

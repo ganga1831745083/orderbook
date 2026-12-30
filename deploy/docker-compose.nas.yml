@@ -1,0 +1,104 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: orderbook-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Express"
+      MSSQL_SA_PASSWORD: "OrderBook@2026"
+      TZ: Asia/Shanghai
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+      - "/volume2/SQL server Bak:/var/opt/mssql/backup"
+    networks:
+      - orderbook
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+
+  backup:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: orderbook-backup
+    user: "root"
+    entrypoint: ["/bin/bash", "/backup.sh"]
+    environment:
+      DB_NAME: "OrderBookDB"
+      DB_PASSWORD: "OrderBook@2026"
+      BACKUP_RETENTION_DAYS: "7"
+      TZ: Asia/Shanghai
+    volumes:
+      - "/volume2/SQL server Bak:/backup"
+      - ./backup.sh:/backup.sh:ro
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - orderbook
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ../server
+    image: orderbook-server:v22
+    container_name: orderbook-server
+    environment:
+      PORT: "3000"
+      DB_SERVER: sqlserver
+      DB_PORT: "1433"
+      DB_NAME: "OrderBookDB"
+      DB_USER: sa
+      DB_PASSWORD: "OrderBook@2026"
+      DB_ENCRYPT: "false"
+      DB_TRUST_SERVER_CERTIFICATE: "true"
+      JWT_SECRET: "ob9f3a7c2e8b1d4f6a5c0e2d8b7a4e1c9f"
+      JWT_EXPIRES_IN: "7d"
+      BACKUP_DIR: "/backup"
+      BACKUP_RETENTION_DAYS: "7"
+      AI_BASE_URL: ""
+      AI_API_KEY: ""
+      AI_MODEL: "gpt-4o-mini"
+      AI_ASR_MODEL: "whisper-1"
+      WECOM_CORP_ID: ""
+      WECOM_AGENT_ID: ""
+      WECOM_SECRET: ""
+      WECOM_TOKEN: ""
+      WECOM_ENCODING_AES_KEY: ""
+      TZ: Asia/Shanghai
+    volumes:
+      - uploads_data:/app/uploads
+      - "/volume2/SQL server Bak:/backup:ro"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - orderbook
+    restart: unless-stopped
+
+  web:
+    image: nginx:alpine
+    container_name: orderbook-web
+    user: "root"
+    volumes:
+      - ../client/dist/client:/usr/share/nginx/html/client:ro
+      - ../client/dist/admin:/usr/share/nginx/html/admin:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:80"
+      - "8081:81"
+    depends_on:
+      - server
+    networks:
+      - orderbook
+    restart: unless-stopped
+
+volumes:
+  sqlserver_data:
+  uploads_data:
+
+networks:
+  orderbook:
+    driver: bridge
