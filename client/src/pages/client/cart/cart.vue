@@ -5,6 +5,25 @@
       <text v-if="cartCount" class="clear" @click="clear">清空购物车</text>
     </view>
 
+    <view class="card tpl-card">
+      <view class="card-title">常用采购清单</view>
+      <view v-if="!templates.length" class="empty">暂无常用清单。选好商品后在下方「保存为常用清单」，下次一键填入</view>
+      <view class="tpl-row" v-for="t in templates" :key="t.id">
+        <view class="tpl-info">
+          <view class="tpl-name">{{ t.name }}</view>
+          <view class="tpl-meta">{{ t.kinds }} 种商品 · 共 {{ t.qty }} 件</view>
+        </view>
+        <view class="tpl-ops">
+          <text class="tpl-btn fill" @click="fillTemplate(t)">填入购物车</text>
+          <text class="tpl-btn del" @click="deleteTemplate(t)">删除</text>
+        </view>
+      </view>
+      <view v-if="cartCount" class="tpl-new">
+        <input v-model="tplName" class="input tpl-input" placeholder="清单名称，如：周一例行采购" />
+        <button class="btn-small" :loading="savingTpl" @click="saveTemplate">保存为常用清单</button>
+      </view>
+    </view>
+
     <view v-if="!cartCount" class="empty-card">
       <view class="empty-icon">车</view>
       <view class="empty-text">购物车还是空的</view>
@@ -21,6 +40,8 @@
             <view class="l-info">
               <view class="l-name">{{ l.product.name }}</view>
               <view class="l-meta">{{ l.product.category || '未分类' }} · ¥{{ Number(l.product.price).toFixed(2) }} / {{ l.product.unit }}</view>
+              <view v-if="l.quantity > Number(l.product.stock || 0)" class="l-warn">超出库存，仅剩 {{ l.product.stock }} {{ l.product.unit }}</view>
+              <view v-else-if="Number(l.product.stock || 0) <= 5" class="l-low">库存紧张 · 仅剩 {{ l.product.stock }} {{ l.product.unit }}</view>
               <view class="l-stepper">
                 <text class="s-btn" @click="changeQty(l.product, -1)">−</text>
                 <text class="s-num">{{ l.quantity }}</text>
@@ -45,6 +66,10 @@
           <input v-model.number="pointsInput" class="pts-input" type="number" placeholder="0" @input="onPointsInput" />
         </view>
         <view class="pts-hint">可用 {{ pointsAvailable }} 分，最多可用 {{ maxUsablePoints }} 分，抵扣 ¥{{ (pointsToUse / 100).toFixed(2) }}</view>
+        <view v-if="stockIssues.length" class="stock-warn">
+          <text class="sw-text">{{ stockIssues.length }} 项超出库存：{{ issueNames }}</text>
+          <text class="sw-fix" @click="fixStockIssues">调整到可用库存</text>
+        </view>
         <view class="sum-row"><text>商品原价</text><text>¥{{ originalTotal.toFixed(2) }}</text></view>
         <view class="sum-row disc" v-if="pointsToUse"><text>积分抵扣</text><text>−¥{{ (pointsToUse / 100).toFixed(2) }}</text></view>
         <view class="sum-row total"><text>实付金额</text><text>¥{{ payable.toFixed(2) }}</text></view>
@@ -97,6 +122,9 @@ const submitting = ref(false);
 const showDone = ref(false);
 const doneOrder = ref({});
 const doneItems = ref([]);
+const templates = ref([]);
+const tplName = ref('');
+const savingTpl = ref(false);
 function imgSrc(u) {
   if (!u) return '';
   if (/^https?:\/\//i.test(u)) return u;
@@ -107,6 +135,8 @@ const lines = computed(() => cartLines(cart.value, products.value));
 const cartCount = computed(() => lines.value.length);
 const cartQty = computed(() => lines.value.reduce((s, l) => s + l.quantity, 0));
 const originalTotal = computed(() => cartTotal(lines.value));
+const stockIssues = computed(() => lines.value.filter((l) => l.quantity > Number(l.product.stock || 0)));
+const issueNames = computed(() => stockIssues.value.map((l) => l.product.name).join('、'));
 const maxUsablePoints = computed(() => Math.min(pointsAvailable.value, Math.floor(originalTotal.value) * 100));
 const pointsToUse = computed(() => Math.max(0, Math.floor(Math.floor(Number(pointsInput.value) || 0) / 100) * 100));
 const payable = computed(() => Math.round((originalTotal.value - pointsToUse.value / 100) * 100) / 100);
@@ -120,7 +150,59 @@ async function load() {
     pointsAvailable.value = Number(me.user.points_available || 0);
     cart.value = loadCart(userId.value);
     customerName.value = uni.getStorageSync(`last_customer_${userId.value}`) || (u.display_name || '');
+    loadTemplates();
   } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
+}
+async function loadTemplates() {
+  try { const r = await request('/api/profile/templates'); templates.value = r.items; } catch {}
+}
+async function saveTemplate() {
+  if (!cartCount.value) return uni.showToast({ title: '购物车还是空的', icon: 'none' });
+  const name = (tplName.value || '').trim();
+  if (!name) return uni.showToast({ title: '请输入清单名称', icon: 'none' });
+  const items = {};
+  for (const l of lines.value) items[l.product.id] = l.quantity;
+  savingTpl.value = true;
+  try {
+    await request('/api/profile/templates', { method: 'POST', data: { name, items } });
+    tplName.value = '';
+    uni.showToast({ title: '已保存常用清单', icon: 'success' });
+    loadTemplates();
+  } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
+  finally { savingTpl.value = false; }
+}
+function fillTemplate(t) {
+  uni.showModal({
+    title: '填入购物车',
+    content: `将用「${t.name}」覆盖当前购物车，数量按当前库存自动调整`,
+    success: (r) => {
+      if (!r.confirm) return;
+      const stockMap = new Map(products.value.map((p) => [Number(p.id), Number(p.stock || 0)]));
+      const next = {};
+      let skipped = 0;
+      for (const [pid, qty] of Object.entries(t.items || {})) {
+        const stock = stockMap.get(Number(pid)) ?? 0;
+        if (stock <= 0) { skipped++; continue; }
+        next[pid] = Math.min(Number(qty), stock);
+      }
+      cart.value = next;
+      saveCart(userId.value, next);
+      if (pointsInput.value > maxUsablePoints.value) pointsInput.value = maxUsablePoints.value;
+      uni.showToast({ title: skipped ? `已填入（${skipped} 种无库存已跳过）` : '已填入购物车', icon: 'none' });
+    }
+  });
+}
+function deleteTemplate(t) {
+  uni.showModal({
+    title: '删除清单', content: `确定删除「${t.name}」吗？`,
+    success: async (r) => {
+      if (!r.confirm) return;
+      try {
+        await request(`/api/profile/templates/${t.id}`, { method: 'DELETE' });
+        loadTemplates();
+      } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
+    }
+  });
 }
 function go(url) { uni.reLaunch({ url }); }
 function onPointsInput() {
@@ -142,8 +224,25 @@ function clear() {
   pointsInput.value = 0;
   saveCart(userId.value, cart.value);
 }
+function fixStockIssues() {
+  const next = { ...cart.value };
+  let fixed = 0;
+  for (const l of stockIssues.value) {
+    const stock = Number(l.product.stock || 0);
+    if (stock <= 0) delete next[l.product.id];
+    else next[l.product.id] = stock;
+    fixed++;
+  }
+  cart.value = next;
+  saveCart(userId.value, next);
+  if (pointsInput.value > maxUsablePoints.value) pointsInput.value = maxUsablePoints.value;
+  uni.showToast({ title: `已按可用库存调整 ${fixed} 项`, icon: 'none' });
+}
 async function submit() {
   if (!lines.value.length) return;
+  if (stockIssues.value.length) {
+    return uni.showToast({ title: `${stockIssues.value.length} 项超出库存，请调整后提交`, icon: 'none' });
+  }
   if (pointsToUse.value > maxUsablePoints.value) return uni.showToast({ title: '可用积分不足', icon: 'none' });
   submitting.value = true;
   try {
@@ -196,6 +295,22 @@ onShow(load);
 .l-info { flex: 1; min-width: 0; }
 .l-name { font-size: 14px; font-weight: 600; }
 .l-meta { font-size: 12px; color: #8a8f99; margin-top: 4px; }
+.l-warn { font-size: 11px; color: #dc2626; margin-top: 4px; font-weight: 600; }
+.l-low { font-size: 11px; color: #d97706; margin-top: 4px; }
+.stock-warn { display: flex; align-items: center; gap: 8px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 12px; color: #dc2626; }
+.sw-text { flex: 1; min-width: 0; }
+.sw-fix { color: #1677ff; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.tpl-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #f3f4f6; }
+.tpl-info { flex: 1; min-width: 0; }
+.tpl-name { font-size: 14px; font-weight: 600; }
+.tpl-meta { font-size: 11px; color: #8a8f99; margin-top: 3px; }
+.tpl-ops { display: flex; gap: 8px; white-space: nowrap; }
+.tpl-btn { font-size: 12px; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.tpl-btn.fill { color: #1677ff; background: #f0f5ff; }
+.tpl-btn.del { color: #dc2626; background: #fef2f2; }
+.tpl-new { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.tpl-input { flex: 1; min-width: 0; margin-bottom: 0; }
+.btn-small { background: #1677ff; color: #fff; border-radius: 7px; height: 38px; line-height: 38px; font-size: 13px; padding: 0 14px; flex: 0 0 auto; }
 .l-stepper { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .s-btn { width: 26px; height: 26px; line-height: 24px; text-align: center; border: 1px solid #d9dde3; border-radius: 6px; font-size: 16px; }
 .s-btn.plus { background: #1677ff; color: #fff; border-color: #1677ff; }

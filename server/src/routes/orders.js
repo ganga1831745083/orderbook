@@ -148,6 +148,84 @@ router.get('/export-detail.csv', adminMiddleware, async (req, res, next) => {
   }
 });
 
+// 有客户名的去重清单（对账单选择用）
+router.get('/customers', adminMiddleware, async (req, res, next) => {
+  try {
+    const result = await query(`SELECT DISTINCT LTRIM(RTRIM(customer_name)) AS customer_name
+      FROM dbo.orders
+      WHERE customer_name IS NOT NULL AND LTRIM(RTRIM(customer_name)) <> N''
+      ORDER BY customer_name`);
+    res.json({ items: result.recordset.map((r) => r.customer_name) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 客户月度对账单：订单汇总 + 商品明细 + 合计（不含已取消订单）
+router.get('/statement.csv', adminMiddleware, async (req, res, next) => {
+  try {
+    const customer = String(req.query.customer || '').trim();
+    const month = String(req.query.month || '').trim();
+    if (!customer) return res.status(400).json({ error: '请选择客户名称' });
+    if (!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ error: '月份格式须为 YYYY-MM，如 2026-12' });
+    const [y, m] = month.split('-').map(Number);
+    if (m < 1 || m > 12) return res.status(400).json({ error: '月份不正确' });
+    const from = `${month}-01 00:00:00`;
+    const nextY = m === 12 ? y + 1 : y;
+    const nextM = m === 12 ? 1 : m + 1;
+    const to = `${nextY}-${String(nextM).padStart(2, '0')}-01 00:00:00`;
+    const params = { customer, from, to };
+
+    const ordersRes = await query(`SELECT o.*, u.display_name AS creator_name
+      FROM dbo.orders o LEFT JOIN dbo.users u ON u.id = o.created_by
+      WHERE o.customer_name = @customer AND o.status <> N'cancelled'
+        AND o.created_at >= @from AND o.created_at < @to
+      ORDER BY o.created_at ASC`, params);
+    const orders = ordersRes.recordset;
+    const itemsRes = await query(`SELECT i.order_id, i.product_name, i.unit, i.unit_price, i.quantity, i.subtotal
+      FROM dbo.order_items i JOIN dbo.orders o ON o.id = i.order_id
+      WHERE o.customer_name = @customer AND o.status <> N'cancelled'
+        AND o.created_at >= @from AND o.created_at < @to
+      ORDER BY i.order_id, i.id`, params);
+
+    const rows = [];
+    rows.push([`客户：${customer}`, `月份：${month}`, '', '', '', '', '', '', '']);
+    rows.push([]);
+    let totalCount = 0;
+    let totalAmount = 0;
+    let completedAmount = 0;
+    for (const o of orders) {
+      const amt = Number(o.total_amount || 0);
+      totalCount++;
+      totalAmount += amt;
+      if (o.status === 'completed') completedAmount += amt;
+      rows.push([
+        o.order_no, statusLabel(o.status), o.created_at,
+        Number(o.original_amount || 0).toFixed(2),
+        Number(o.points_discount || 0).toFixed(2), amt.toFixed(2),
+        Number(o.points_used || 0), o.creator_name || '', o.remark || ''
+      ]);
+    }
+    rows.push(['合计', `${totalCount} 单`, '', '', '', totalAmount.toFixed(2), '', '', '']);
+    rows.push([`其中已完成：¥${completedAmount.toFixed(2)}`, '', '', '', '', '', '', '', '']);
+    rows.push([]);
+    rows.push(['—— 商品明细 ——']);
+    rows.push(['订单号', '商品', '单位', '单价', '数量', '小计']);
+    const orderNoMap = new Map(orders.map((o) => [o.id, o.order_no]));
+    for (const it of itemsRes.recordset) {
+      rows.push([
+        orderNoMap.get(it.order_id) || '', it.product_name || '', it.unit || '',
+        Number(it.unit_price || 0).toFixed(2), Number(it.quantity || 0), Number(it.subtotal || 0).toFixed(2)
+      ]);
+    }
+    const safeCustomer = customer.replace(/[\\/:*?"<>|]/g, '_');
+    sendCsv(res, `客户对账单_${safeCustomer}_${month}.csv`,
+      ['订单号', '状态', '时间', '商品原价', '积分抵扣', '实付金额', '使用积分', '操作人', '备注'], rows);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/my/export.csv', async (req, res, next) => {
   try {
     const result = await query(

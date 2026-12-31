@@ -7,6 +7,7 @@
       <input v-model="keyword" class="search" placeholder="搜索订单号/客户" @input="load" />
       <text class="export" @click="exportCsv">导出 CSV</text>
       <text class="export" @click="exportDetail">导出明细</text>
+      <text class="export" @click="openStatement">客户对账单</text>
     </view>
 
     <view class="panel">
@@ -67,6 +68,19 @@
         </view>
       </view>
     </AdminModal>
+
+    <AdminModal :show="showStatement" title="客户月度对账单" @close="showStatement = false">
+      <view class="st-form">
+        <view class="st-label">客户名称</view>
+        <picker mode="selector" :range="customerNames" @change="onCustomerPick">
+          <view :class="['st-picker', stCustomer ? '' : 'ph']">{{ stCustomer || '点击选择已有客户' }}</view>
+        </picker>
+        <view class="st-label">月份（格式 YYYY-MM）</view>
+        <input v-model="stMonth" class="st-input" placeholder="如 2026-12" />
+        <button class="btn-primary" size="mini" @click="exportStatement">导出对账单 CSV</button>
+        <view class="st-tip">导出该客户当月全部未取消订单的汇总与商品明细，含合计行，可直接发给客户核对</view>
+      </view>
+    </AdminModal>
   </AdminShell>
 </template>
 
@@ -119,6 +133,30 @@ async function exportDetail() {
   try { await downloadCsv(`/api/orders/export-detail.csv?status=${encodeURIComponent(status.value)}&keyword=${encodeURIComponent(keyword.value)}`, '订单明细.csv'); }
   catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
 }
+const showStatement = ref(false);
+const customerNames = ref([]);
+const stCustomer = ref('');
+const stMonth = ref('');
+function openStatement() {
+  const d = new Date();
+  stMonth.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  stCustomer.value = '';
+  if (!customerNames.value.length) {
+    request('/api/orders/customers').then((r) => { customerNames.value = r.items; }).catch(() => {});
+  }
+  showStatement.value = true;
+}
+function onCustomerPick(e) {
+  stCustomer.value = customerNames.value[Number(e.detail.value)] || '';
+}
+async function exportStatement() {
+  if (!stCustomer.value) return uni.showToast({ title: '请选择客户', icon: 'none' });
+  if (!/^\d{4}-\d{2}$/.test(stMonth.value || '')) return uni.showToast({ title: '月份格式应为 YYYY-MM', icon: 'none' });
+  try {
+    await downloadCsv(`/api/orders/statement.csv?customer=${encodeURIComponent(stCustomer.value)}&month=${encodeURIComponent(stMonth.value)}`, '客户对账单.csv');
+    showStatement.value = false;
+  } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
+}
 function complete(o) {
   uni.showModal({
     title: '标记订单完成',
@@ -161,6 +199,12 @@ onShow(load);
 .filter.active { background: #1677ff; color: #fff; border-color: #1677ff; }
 .search { flex: 1; max-width: 280px; height: 36px; background: #fff; border: 1px solid #e8eaed; border-radius: 7px; padding: 0 12px; }
 .export { color: #1677ff; font-size: 13px; background: #f0f5ff; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+.st-form { padding: 4px 2px; }
+.st-label { font-size: 12px; color: #6b7280; margin: 10px 0 6px; }
+.st-picker { height: 38px; line-height: 38px; border: 1px solid #e8eaed; border-radius: 7px; padding: 0 10px; background: #fafbfc; font-size: 14px; cursor: pointer; }
+.st-picker.ph { color: #9ca3af; }
+.st-input { height: 38px; border: 1px solid #e8eaed; border-radius: 7px; padding: 0 10px; background: #fafbfc; font-size: 14px; margin-bottom: 12px; }
+.st-tip { font-size: 11px; color: #9ca3af; margin-top: 10px; }
 .panel { background: #fff; border-radius: 10px; padding: 16px 20px; border: 1px solid #eef0f2; overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table th { text-align: left; background: #f8fafc; color: #6b7280; font-weight: 600; padding: 10px 8px; white-space: nowrap; }

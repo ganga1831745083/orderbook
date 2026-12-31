@@ -359,3 +359,18 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_attachments_created_by' AND object_id = OBJECT_ID(N'dbo.attachments'))
     CREATE INDEX IX_attachments_created_by ON dbo.attachments(created_by, id DESC);
 GO
+
+-- 常用采购清单（按用户隔离，items 存 JSON：{"商品ID": 数量}）
+IF OBJECT_ID(N'dbo.order_templates', N'U') IS NULL
+CREATE TABLE dbo.order_templates (
+    id         INT IDENTITY(1,1) PRIMARY KEY,
+    user_id    INT           NOT NULL,
+    name       NVARCHAR(50)  NOT NULL,
+    items      NVARCHAR(MAX) NOT NULL,
+    created_at DATETIME2     NOT NULL DEFAULT SYSDATETIME(),
+    updated_at DATETIME2     NOT NULL DEFAULT SYSDATETIME()
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_order_templates_user' AND object_id = OBJECT_ID(N'dbo.order_templates'))
+    CREATE INDEX IX_order_templates_user ON dbo.order_templates(user_id, updated_at DESC);
+GO
