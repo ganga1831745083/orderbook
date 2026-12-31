@@ -6,7 +6,7 @@
         <image class="brand-mark" :src="brandIcon" mode="contain" />
         <view>
           <view class="brand-title">记账管理系统</view>
-          <view class="brand-sub">后台管理端 · v23</view>
+          <view class="brand-sub">后台管理端 · v24</view>
         </view>
       </view>
       <view class="menu">

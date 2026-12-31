@@ -3,12 +3,16 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+if (!process.env.DB_PASSWORD) {
+  throw new Error('请在 .env 中配置 DB_PASSWORD（数据库密码），不再提供默认值');
+}
+
 const config = {
   server: process.env.DB_SERVER || 'localhost\\SQLEXPRESS',
   port: Number(process.env.DB_PORT || 1433),
   database: process.env.DB_NAME || 'OrderBookDB',
   user: process.env.DB_USER || 'sa',
-  password: process.env.DB_PASSWORD || 'OrderBook@2026',
+  password: process.env.DB_PASSWORD,
   options: {
     encrypt: process.env.DB_ENCRYPT === 'true',
     trustServerCertificate: process.env.DB_TRUST_SERVER_CERTIFICATE !== 'false',

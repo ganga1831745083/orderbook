@@ -13,8 +13,8 @@ const statusLabel = (s) => (s === 'completed' ? '已完成' : s === 'cancelled' 
 function makeOrderNo() {
   const d = new Date();
   const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const ts = String(Date.now()).slice(-8);
-  const rand = String(Math.floor(Math.random() * 900) + 100);
+  const ts = String(Date.now()).slice(-9);
+  const rand = String(Math.floor(Math.random() * 9000) + 1000);
   return `ORD${ymd}${ts}${rand}`;
 }
 
@@ -210,6 +210,10 @@ router.post('/', async (req, res, next) => {
       await tx.rollback();
       return res.status(400).json({ error: '订单至少需要一项商品' });
     }
+    if (rawItems.length > 200) {
+      await tx.rollback();
+      return res.status(400).json({ error: '订单商品行数不能超过 200 行' });
+    }
     const allowedSources = ['web', 'miniprogram', 'wecom', 'text', 'image', 'voice'];
     const source = allowedSources.includes(body.source) ? body.source : 'web';
     let attachmentId = null;
@@ -228,19 +232,48 @@ router.post('/', async (req, res, next) => {
     )).recordset;
     const catalogMap = new Map(catalog.map((p) => [Number(p.id), p]));
 
-    const lines = rawItems.map((it) => {
-      const prod = it.product_id ? catalogMap.get(Number(it.product_id)) : null;
+    const lines = [];
+    for (const it of rawItems) {
+      const pid = it.product_id ? Number(it.product_id) : null;
+      const prod = pid ? catalogMap.get(pid) : null;
+      if (pid && !prod) {
+        await tx.rollback();
+        return res.status(400).json({ error: `商品 ${pid} 不存在或已下架，请刷新商品列表后重试` });
+      }
       const quantity = Number(it.quantity);
-      const unitPrice = prod ? Number(prod.price) : Math.max(0, Number(it.unit_price) || 0);
-      return {
+      if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 99999) {
+        await tx.rollback();
+        return res.status(400).json({ error: '商品数量须为大于 0 且不超过 99999 的数字' });
+      }
+      let unitPrice;
+      let name;
+      let unit;
+      if (prod) {
+        unitPrice = Number(prod.price);
+        name = prod.name;
+        unit = prod.unit;
+      } else {
+        unitPrice = Number(it.unit_price);
+        if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 999999) {
+          await tx.rollback();
+          return res.status(400).json({ error: '自定义商品单价须在 0 - 999999 之间' });
+        }
+        name = String(it.product_name || it.name || '').trim();
+        if (!name) {
+          await tx.rollback();
+          return res.status(400).json({ error: '自定义商品名称不能为空' });
+        }
+        unit = String(it.unit || '件').trim() || '件';
+      }
+      lines.push({
         product_id: prod ? prod.id : null,
-        product_name: prod ? prod.name : String(it.product_name || it.name || '未命名商品').trim(),
-        unit: prod ? prod.unit : String(it.unit || '件'),
+        product_name: name,
+        unit,
         unit_price: unitPrice,
-        quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1,
+        quantity,
         subtotal: 0
-      };
-    });
+      });
+    }
     const demand = new Map();
     for (const line of lines) {
       if (line.product_id) {
@@ -313,13 +346,25 @@ router.post('/', async (req, res, next) => {
     reqTx.input('remark', sql.NVarChar(sql.MAX), body.remark ? String(body.remark) : null);
     reqTx.input('attachment_id', sql.Int, attachmentId);
     reqTx.input('created_by', sql.Int, req.user.id);
-    const orderRes = await reqTx.query(`INSERT INTO dbo.orders
+    const insertOrderSql = `INSERT INTO dbo.orders
       (order_no, customer_name, source, original_amount, points_used, points_discount, total_amount,
        remark, attachment_id, created_by)
       OUTPUT INSERTED.* VALUES
       (@order_no, @customer_name, @source, @original_amount, @points_used, @points_discount, @total_amount,
-       @remark, @attachment_id, @created_by)`);
-    const order = orderRes.recordset[0];
+       @remark, @attachment_id, @created_by)`;
+    let order = null;
+    // 订单号带 UNIQUE 约束，碰撞时重新生成并重试（最多 3 次）
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const orderRes = await reqTx.query(insertOrderSql);
+        order = orderRes.recordset[0];
+        break;
+      } catch (e) {
+        const isDup = e && (e.number === 2627 || e.number === 2601);
+        if (!isDup || attempt === 2) throw e;
+        reqTx.input('order_no', sql.NVarChar(40), makeOrderNo());
+      }
+    }
 
     if (pointsToUse > 0) {
       await writePointEntry(tx, {

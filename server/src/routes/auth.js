@@ -5,6 +5,47 @@ import { signToken, authMiddleware } from '../auth.js';
 
 const router = Router();
 
+// 登录失败限流：同一 IP + 账号在 15 分钟内失败超过 8 次，锁定 5 分钟
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LOCK_MS = 5 * 60 * 1000;
+const LOGIN_MAX_FAILS = 8;
+const loginFails = new Map();
+let lastCleanup = Date.now();
+
+function cleanupLoginFails(now) {
+  if (now - lastCleanup < 10 * 60 * 1000) return;
+  lastCleanup = now;
+  for (const [key, rec] of loginFails) {
+    if (now - rec.lastAt > LOGIN_WINDOW_MS) loginFails.delete(key);
+  }
+}
+
+function isLoginLocked(key) {
+  const rec = loginFails.get(key);
+  if (!rec) return false;
+  const now = Date.now();
+  if (rec.count >= LOGIN_MAX_FAILS && now - rec.lastAt < LOGIN_LOCK_MS) return true;
+  if (now - rec.lastAt > LOGIN_WINDOW_MS) loginFails.delete(key);
+  return false;
+}
+
+function recordLoginFail(key) {
+  const now = Date.now();
+  cleanupLoginFails(now);
+  const rec = loginFails.get(key);
+  if (!rec || now - rec.lastAt > LOGIN_WINDOW_MS) {
+    loginFails.set(key, { count: 1, lastAt: now });
+  } else {
+    rec.count += 1;
+    rec.lastAt = now;
+  }
+}
+
+function loginKey(req, username) {
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+  return `${ip}|${String(username || '').toLowerCase()}`;
+}
+
 function publicUser(u) {
   return {
     id: u.id,
@@ -25,13 +66,19 @@ router.post('/login', async (req, res, next) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) return res.status(400).json({ error: '请输入账号和密码' });
+    const key = loginKey(req, username);
+    if (isLoginLocked(key)) {
+      return res.status(429).json({ error: '登录尝试次数过多，请 5 分钟后再试' });
+    }
     const user = await queryOne('SELECT * FROM dbo.users WHERE username = @username', { username });
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      recordLoginFail(key);
       return res.status(401).json({ error: '账号或密码错误' });
     }
     if (user.status === 'disabled') {
       return res.status(403).json({ error: '账号已被停用，请联系管理员' });
     }
+    loginFails.delete(key);
     res.json({ token: signToken(user), user: publicUser(user) });
   } catch (err) {
     next(err);

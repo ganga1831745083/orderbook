@@ -50,6 +50,8 @@ router.post('/', async (req, res, next) => {
     await tx.begin();
     const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
     if (!rawItems.length) { await tx.rollback(); return res.status(400).json({ error: '请至少录入一项商品的实盘数量' }); }
+    if (rawItems.length > 500) { await tx.rollback(); return res.status(400).json({ error: '盘点单一次最多 500 行商品' }); }
+    const seenIds = new Set();
     const remark = req.body?.remark ? String(req.body.remark).slice(0, 500) : null;
     const orderNo = makeStocktakeNo();
     const o = new sql.Request(tx);
@@ -68,6 +70,11 @@ router.post('/', async (req, res, next) => {
         await tx.rollback();
         return res.status(400).json({ error: '实盘数量须为非负整数' });
       }
+      if (seenIds.has(pid)) {
+        await tx.rollback();
+        return res.status(400).json({ error: `商品 ${pid} 在盘点单中重复出现，请合并为一行` });
+      }
+      seenIds.add(pid);
       const pReq = new sql.Request(tx);
       pReq.input('id', sql.Int, pid);
       const prod = (await pReq.query(`SELECT * FROM dbo.products WITH (UPDLOCK) WHERE id = @id`)).recordset[0];
@@ -118,7 +125,8 @@ router.post('/', async (req, res, next) => {
             const rb = new sql.Request(tx);
             rb.input('bid', sql.Int, bt.id);
             rb.input('take', sql.Int, take);
-            await rb.query(`UPDATE dbo.purchase_batches SET remaining = remaining - @take WHERE id = @bid`);
+            const rbRes = await rb.query(`UPDATE dbo.purchase_batches SET remaining = remaining - @take WHERE id = @bid AND remaining >= @take`);
+            if (!rbRes.rowsAffected[0]) continue;
             left -= take;
           }
         }

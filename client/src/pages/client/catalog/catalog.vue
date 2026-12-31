@@ -3,7 +3,7 @@
     <view class="head">
       <view>
         <view class="h-title">{{ displayName }}，欢迎下单</view>
-        <view class="h-sub">选好商品数量后点击「去结算」进入购物车 · v23</view>
+        <view class="h-sub">选好商品数量后点击「去结算」进入购物车 · v24</view>
       </view>
       <view class="head-right">
         <view class="points-box">

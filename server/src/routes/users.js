@@ -85,6 +85,12 @@ router.put('/:id', async (req, res, next) => {
     const existing = await queryOne('SELECT * FROM dbo.users WHERE id = @id', { id });
     if (!existing) return res.status(404).json({ error: '用户不存在' });
     const { display_name, role, status, password } = req.body || {};
+    if (role !== undefined && !['admin', 'customer'].includes(String(role))) {
+      return res.status(400).json({ error: 'role 须为 admin 或 customer' });
+    }
+    if (status !== undefined && !['active', 'disabled'].includes(String(status))) {
+      return res.status(400).json({ error: 'status 须为 active 或 disabled' });
+    }
     if (id === req.user.id && (status === 'disabled' || (role && role !== 'admin'))) {
       return res.status(400).json({ error: '不能修改当前登录账号的启用状态或管理员角色' });
     }

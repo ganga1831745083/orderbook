@@ -26,13 +26,22 @@
         <view class="panel-title">近 {{ chartDays }} 天收支趋势
           <view class="legend-inline"><text class="dot income-dot"></text>收入 <text class="dot expense-dot" style="margin-left:10px"></text>支出</view>
         </view>
+        <!-- #ifdef H5 -->
         <view class="chart-svg trend" v-html="trendSvg"></view>
+        <!-- #endif -->
+        <!-- #ifndef H5 -->
+        <view class="chart-fallback">
+          <text>近 {{ chartDays }} 天：收入 ¥{{ fmt(trendIncomeTotal) }}，支出 ¥{{ fmt(trendExpenseTotal) }}（图表仅网页端支持）</text>
+        </view>
+        <!-- #endif -->
       </view>
 
       <view class="panel chart-card">
         <view class="panel-title">订单状态分布</view>
         <view class="donut-wrap">
+          <!-- #ifdef H5 -->
           <view class="donut-svg" v-html="statusDonut.svg"></view>
+          <!-- #endif -->
           <view class="donut-legend">
             <view class="legend-item" v-for="it in statusDonut.legend" :key="it.label">
               <text class="dot" :style="'background:' + it.color"></text>
@@ -46,7 +55,9 @@
       <view class="panel chart-card">
         <view class="panel-title">分类销售额占比</view>
         <view class="donut-wrap">
+          <!-- #ifdef H5 -->
           <view class="donut-svg" v-html="categoryDonut.svg"></view>
+          <!-- #endif -->
           <view class="donut-legend">
             <view class="legend-item" v-for="it in categoryDonut.legend" :key="it.label">
               <text class="dot" :style="'background:' + it.color"></text>
@@ -132,6 +143,9 @@ function formatTime(t) { return t ? String(t).replace('T', ' ').slice(0, 16) : '
 function label(s) { return ({ web: '网页', miniprogram: '小程序', wecom: '企业微信', text: '文字', image: '图片', voice: '语音' })[s] || s; }
 function escXml(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function fmtAxis(v) { const n = Number(v || 0); return n >= 10000 ? (n / 10000).toFixed(1) + '万' : n.toFixed(0); }
+
+const trendIncomeTotal = computed(() => (charts.value.daily || []).reduce((s, d) => s + Number(d.income || 0), 0).toFixed(2));
+const trendExpenseTotal = computed(() => (charts.value.daily || []).reduce((s, d) => s + Number(d.expense || 0), 0).toFixed(2));
 
 const trendSvg = computed(() => {
   const list = charts.value.daily || [];
@@ -269,6 +283,7 @@ onShow(load);
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
 .income-dot { background: #16a34a; } .expense-dot { background: #ef4444; }
 .chart-svg.trend { width: 100%; overflow: hidden; }
+.chart-fallback { padding: 18px 4px; font-size: 13px; color: #4b5563; }
 .donut-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .donut-svg { width: 150px; height: 150px; }
 .donut-legend { width: 100%; margin-top: 6px; }
