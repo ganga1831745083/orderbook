@@ -190,6 +190,7 @@ router.get('/statement.csv', adminMiddleware, async (req, res, next) => {
 
     const rows = [];
     rows.push([`客户：${customer}`, `月份：${month}`, '', '', '', '', '', '', '']);
+    rows.push(['—— 订单汇总 ——']);
     rows.push([]);
     let totalCount = 0;
     let totalAmount = 0;

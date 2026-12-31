@@ -148,7 +148,8 @@ router.put('/password', async (req, res, next) => {
     if (!match) return res.status(400).json({ error: '原密码不正确' });
     const hash = await bcrypt.hash(newPwd, 10);
     await query('UPDATE dbo.users SET password_hash = @hash WHERE id = @id', { hash, id: req.user.id });
-    await writeLog((await getPool()).request(), req, '修改密码', req.user.username, '用户自助修改登录密码');
+    // 日志写入失败不影响密码修改结果
+    try { await writeLog(await getPool(), req, '修改密码', req.user.username, '用户自助修改登录密码'); } catch {}
     res.json({ ok: true });
   } catch (err) {
     next(err);
