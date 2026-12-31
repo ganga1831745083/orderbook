@@ -22,6 +22,7 @@ function publicUser(u) {
 router.get('/', async (req, res, next) => {
   try {
     const { role = '', status = '', keyword = '' } = req.query;
+    const limit = Math.min(1000, Math.max(1, Number(req.query.limit) || 1000));
     const conditions = ['1=1'];
     const params = {};
     if (role) { conditions.push('role = @role'); params.role = role; }
@@ -31,9 +32,9 @@ router.get('/', async (req, res, next) => {
       params.kw = `%${keyword}%`;
     }
     const result = await query(
-      `SELECT id, username, display_name, role, status, created_at, points_available, points_frozen
+      `SELECT TOP (@limit) id, username, display_name, role, status, created_at, points_available, points_frozen
        FROM dbo.users WHERE ${conditions.join(' AND ')} ORDER BY id ASC`,
-      params
+      { ...params, limit }
     );
     res.json({ items: result.recordset.map(publicUser) });
   } catch (err) {

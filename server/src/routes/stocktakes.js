@@ -14,12 +14,14 @@ function makeStocktakeNo() {
 
 router.get('/', async (req, res, next) => {
   try {
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 500));
     const result = await query(
-      `SELECT o.*, u.display_name AS creator_name,
+      `SELECT TOP (@limit) o.*, u.display_name AS creator_name,
         (SELECT COUNT(*) FROM dbo.stocktake_items i WHERE i.stocktake_id = o.id) AS item_count,
         (SELECT SUM(ABS(i.diff)) FROM dbo.stocktake_items i WHERE i.stocktake_id = o.id) AS total_diff
        FROM dbo.stocktake_orders o LEFT JOIN dbo.users u ON u.id = o.created_by
-       ORDER BY o.id DESC`
+       ORDER BY o.id DESC`,
+      { limit }
     );
     res.json({ items: result.recordset });
   } catch (err) {

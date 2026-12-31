@@ -1,6 +1,8 @@
 import { Router } from 'express';
+import bcrypt from 'bcryptjs';
 import { getPool, query, queryOne, sql } from '../db.js';
 import { authMiddleware } from '../auth.js';
+import { writeLog } from '../audit.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -48,6 +50,28 @@ router.put('/', async (req, res, next) => {
       display_name=@display_name, contact_name=@contact_name, phone=@phone, address=@address, note=@note
       OUTPUT INSERTED.* WHERE id=@id`);
     res.json({ profile: profileOf(result.recordset[0]) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/password', async (req, res, next) => {
+  try {
+    const { old_password, new_password } = req.body || {};
+    const oldPwd = String(old_password || '');
+    const newPwd = String(new_password || '');
+    if (!oldPwd || !newPwd) return res.status(400).json({ error: '请输入原密码和新密码' });
+    if (newPwd.length < 6) return res.status(400).json({ error: '新密码至少 6 位' });
+    if (newPwd.length > 64) return res.status(400).json({ error: '新密码最长 64 位' });
+    if (newPwd === oldPwd) return res.status(400).json({ error: '新密码不能与原密码相同' });
+    const row = await queryOne('SELECT id, password_hash FROM dbo.users WHERE id = @id', { id: req.user.id });
+    if (!row) return res.status(404).json({ error: '用户不存在' });
+    const match = await bcrypt.compare(oldPwd, row.password_hash);
+    if (!match) return res.status(400).json({ error: '原密码不正确' });
+    const hash = await bcrypt.hash(newPwd, 10);
+    await query('UPDATE dbo.users SET password_hash = @hash WHERE id = @id', { hash, id: req.user.id });
+    await writeLog((await getPool()).request(), req, '修改密码', req.user.username, '用户自助修改登录密码');
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

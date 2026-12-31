@@ -110,6 +110,44 @@ router.get('/export.csv', adminMiddleware, async (req, res, next) => {
   }
 });
 
+router.get('/export-detail.csv', adminMiddleware, async (req, res, next) => {
+  try {
+    const { status = '', source = '', keyword = '', from = '', to = '' } = req.query;
+    const conditions = ['1=1'];
+    const params = {};
+    if (status) { conditions.push('o.status = @status'); params.status = status; }
+    if (source) { conditions.push('o.source = @source'); params.source = source; }
+    if (keyword) {
+      conditions.push('(o.order_no LIKE @kw OR o.customer_name LIKE @kw OR o.remark LIKE @kw)');
+      params.kw = `%${keyword}%`;
+    }
+    if (from) { conditions.push('o.created_at >= @from'); params.from = `${from} 00:00:00`; }
+    if (to) { conditions.push('o.created_at < @to'); params.to = `${to} 23:59:59.999`; }
+    const result = await query(`SELECT o.order_no, o.customer_name, o.source, o.status,
+        o.points_used, o.points_discount, o.total_amount, o.remark, o.created_at,
+        u.display_name AS creator_name,
+        i.product_name, i.unit, i.unit_price, i.quantity, i.subtotal, i.cost_amount
+      FROM dbo.orders o
+      LEFT JOIN dbo.users u ON u.id = o.created_by
+      JOIN dbo.order_items i ON i.order_id = o.id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY o.created_at DESC, i.id`, params);
+    const rows = result.recordset.map((r) => [
+      r.order_no, r.customer_name || '', r.source, statusLabel(r.status),
+      r.product_name || '', r.unit || '',
+      Number(r.unit_price || 0).toFixed(2), Number(r.quantity || 0), Number(r.subtotal || 0).toFixed(2),
+      Number(r.cost_amount || 0).toFixed(2),
+      Number(r.total_amount || 0).toFixed(2), Number(r.points_used || 0),
+      r.remark || '', r.creator_name || '', r.created_at
+    ]);
+    sendCsv(res, '订单明细.csv',
+      ['订单号', '客户', '来源', '状态', '商品', '单位', '单价', '数量', '小计', '成本', '订单实付', '使用积分', '备注', '操作人', '时间'],
+      rows);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.get('/my/export.csv', async (req, res, next) => {
   try {
     const result = await query(

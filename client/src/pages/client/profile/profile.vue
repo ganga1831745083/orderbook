@@ -35,6 +35,14 @@
     </view>
 
     <view class="card">
+      <view class="card-title">修改密码</view>
+      <view class="field"><view class="label">原密码</view><input v-model="pwdForm.old_password" class="input" password placeholder="当前登录密码" /></view>
+      <view class="field"><view class="label">新密码（至少 6 位）</view><input v-model="pwdForm.new_password" class="input" password placeholder="新密码" /></view>
+      <view class="field"><view class="label">确认新密码</view><input v-model="pwdForm.confirm" class="input" password placeholder="再次输入新密码" /></view>
+      <button class="btn-plain" :loading="changingPwd" @click="changePwd">确认修改</button>
+    </view>
+
+    <view class="card">
       <view class="card-title">快捷入口</view>
       <view class="link-row" @click="go('/pages/client/myorders/myorders')">我的订单 <text>›</text></view>
       <view class="link-row" @click="logout">退出登录 <text>›</text></view>
@@ -52,6 +60,8 @@ import { request } from '../../../utils/request.js';
 import AppTabBar from '../../../components/AppTabBar.vue';
 
 const saving = ref(false);
+const changingPwd = ref(false);
+const pwdForm = reactive({ old_password: '', new_password: '', confirm: '' });
 const pointsAvailable = ref(0);
 const pointsFrozen = ref(0);
 const pointItems = ref([]);
@@ -82,6 +92,32 @@ async function save() {
     load();
   } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
   finally { saving.value = false; }
+}
+async function changePwd() {
+  if (!pwdForm.old_password || !pwdForm.new_password) {
+    uni.showToast({ title: '请填写原密码和新密码', icon: 'none' });
+    return;
+  }
+  if (pwdForm.new_password.length < 6) {
+    uni.showToast({ title: '新密码至少 6 位', icon: 'none' });
+    return;
+  }
+  if (pwdForm.new_password !== pwdForm.confirm) {
+    uni.showToast({ title: '两次输入的新密码不一致', icon: 'none' });
+    return;
+  }
+  changingPwd.value = true;
+  try {
+    await request('/api/profile/password', {
+      method: 'PUT',
+      data: { old_password: pwdForm.old_password, new_password: pwdForm.new_password }
+    });
+    pwdForm.old_password = '';
+    pwdForm.new_password = '';
+    pwdForm.confirm = '';
+    uni.showToast({ title: '密码已修改', icon: 'success' });
+  } catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
+  finally { changingPwd.value = false; }
 }
 function go(url) { uni.reLaunch({ url }); }
 function logout() {
@@ -114,6 +150,7 @@ onShow(load);
 .input { height: 38px; border: 1px solid #e8eaed; border-radius: 7px; padding: 0 10px; margin-bottom: 12px; background: #fafbfc; font-size: 14px; }
 .textarea { width: 100%; height: 72px; border: 1px solid #e8eaed; border-radius: 7px; padding: 10px; margin-bottom: 12px; background: #fafbfc; font-size: 14px; box-sizing: border-box; }
 .btn-primary { background: #1677ff; color: #fff; border-radius: 8px; height: 42px; line-height: 42px; font-size: 15px; }
+.btn-plain { background: #fff; color: #1677ff; border: 1px solid #1677ff; border-radius: 8px; height: 40px; line-height: 40px; font-size: 14px; }
 .link-row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #f3f4f6; font-size: 14px; color: #4b5563; }
 .link-row:last-child { border-bottom: 0; }
 .pad { height: 140rpx; }

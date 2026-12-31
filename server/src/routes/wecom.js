@@ -21,8 +21,14 @@ router.get('/callback', (req, res) => {
 });
 
 router.post('/callback', (req, res) => {
-  if (!process.env.WECOM_TOKEN) {
+  const token = process.env.WECOM_TOKEN;
+  if (!token) {
     return res.status(501).json({ error: '企业微信消息处理待接入' });
+  }
+  const { timestamp, nonce, signature, msg_signature } = req.query;
+  const sig = signature || msg_signature;
+  if (!sig || !checkSignature(token, timestamp, nonce, sig)) {
+    return res.status(403).send('Invalid signature');
   }
   // TODO: 解密消息、识别图片/语音/文字、调用订单解析并回复确认卡片
   res.send('success');

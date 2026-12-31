@@ -275,12 +275,15 @@ router.post('/', async (req, res, next) => {
     if (!Number.isFinite(value) || value <= 0) {
       return res.status(400).json({ error: '金额必须大于 0' });
     }
+    if (value > 99999999) {
+      return res.status(400).json({ error: '单笔金额不能超过 99999999' });
+    }
     const pool = await getPool();
     const reqDb = pool.request();
     reqDb.input('direction', sql.NVarChar(10), direction);
     reqDb.input('amount', sql.Decimal(18, 2), value);
-    reqDb.input('category', sql.NVarChar(80), category ? String(category) : (direction === 'income' ? '其他收入' : '其他支出'));
-    reqDb.input('description', sql.NVarChar(500), description ? String(description) : null);
+    reqDb.input('category', sql.NVarChar(80), category ? String(category).trim().slice(0, 80) : (direction === 'income' ? '其他收入' : '其他支出'));
+    reqDb.input('description', sql.NVarChar(500), description ? String(description).trim().slice(0, 500) : null);
     reqDb.input('created_by', sql.Int, req.user.id);
     const result = await reqDb.query(`INSERT INTO dbo.ledger_entries
       (direction, amount, category, description, created_by)

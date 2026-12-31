@@ -6,6 +6,7 @@
       </view>
       <input v-model="keyword" class="search" placeholder="搜索订单号/客户" @input="load" />
       <text class="export" @click="exportCsv">导出 CSV</text>
+      <text class="export" @click="exportDetail">导出明细</text>
     </view>
 
     <view class="panel">
@@ -112,6 +113,10 @@ async function printOne(o) {
 }
 async function exportCsv() {
   try { await downloadCsv(`/api/orders/export.csv?status=${encodeURIComponent(status.value)}&keyword=${encodeURIComponent(keyword.value)}`, '订单记录.csv'); }
+  catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
+}
+async function exportDetail() {
+  try { await downloadCsv(`/api/orders/export-detail.csv?status=${encodeURIComponent(status.value)}&keyword=${encodeURIComponent(keyword.value)}`, '订单明细.csv'); }
   catch (e) { uni.showToast({ title: e.message, icon: 'none' }); }
 }
 function complete(o) {
